@@ -1,0 +1,52 @@
+# Production dress rehearsal on a workstation: the real docker-compose.yml with
+# three stand-ins, nothing else changed.
+#
+#   - fake-r2: an S3 server on a local volume instead of Cloudflare R2, so the
+#     bytes that would leave the server can be inspected;
+#   - pebble: Let's Encrypt's test CA instead of Let's Encrypt, so the real
+#     scripts/renew-certs.sh runs certbot end to end;
+#   - ports: published on 127.0.0.1 only, on high numbers.
+#
+# Enabled from deploy/.env (rehearsal only):
+#   COMPOSE_FILE=docker-compose.yml:rehearsal/compose.rehearsal.yml
+#   COMPOSE_PATH_SEPARATOR=:
+#   COMPOSE_PROJECT_NAME=tbi-rehearsal
+# See docs/DEPLOYMENT.md, "Dress rehearsal".
+
+services:
+  fake-r2:
+    image: rclone/rclone:latest
+    command: ["serve", "s3", "/data", "--addr", ":9000", "--auth-key", "${R2_ACCESS_KEY_ID},${R2_SECRET_ACCESS_KEY}"]
+    volumes:
+      - fake-r2:/data
+
+  blobcrypt:
+    depends_on: [fake-r2]
+    environment:
+      RCLONE_CONFIG_R2_PROVIDER: Other
+      RCLONE_CONFIG_R2_ENDPOINT: http://fake-r2:9000
+      RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "false"
+
+  pebble:
+    image: ghcr.io/letsencrypt/pebble:latest
+    environment:
+      PEBBLE_VA_ALWAYS_VALID: "1" # no public DNS here: skip the HTTP challenge
+      PEBBLE_VA_NOSLEEP: "1"
+      PEBBLE_WFE_NONCEREJECT: "0"
+
+  stalwart:
+    ports: !override
+      - "127.0.0.1:3025:25"
+      - "127.0.0.1:3465:465"
+      - "127.0.0.1:3587:587"
+      - "127.0.0.1:3993:993"
+      - "127.0.0.1:3190:4190"
+      - "127.0.0.1:3080:8080"
+
+  nginx:
+    ports: !override
+      - "127.0.0.1:3081:80"
+      - "127.0.0.1:3443:443"
+
+volumes:
+  fake-r2:

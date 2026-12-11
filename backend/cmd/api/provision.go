@@ -150,6 +150,16 @@ func provision(ctx context.Context, args []string) error {
 		}
 	}
 
+	// 4b. Mail-app submission on 587 (STARTTLS). Stalwart's defaults only have
+	//     465 (implicit TLS); most clients and our autoconfig also offer 587.
+	if added, err := ensureSubmissionListener(ctx, st); err != nil {
+		return err
+	} else if added {
+		step("submission listener on port 587 added (restart Stalwart to apply)")
+	} else {
+		step("submission listener on port 587 present")
+	}
+
 	// 5. TLS certificate issued by certbot, read from files Stalwart can see.
 	if certFile := os.Getenv("TLS_CERT_FILE"); certFile != "" {
 		var certs []map[string]any
@@ -209,6 +219,29 @@ func provision(ctx context.Context, args []string) error {
 
 	fmt.Println("Done. Empty STALWART_RECOVERY_ADMIN in .env and run: docker compose up -d")
 	return nil
+}
+
+func ensureSubmissionListener(ctx context.Context, st *stalwart.Client) (bool, error) {
+	var cur []struct {
+		Bind map[string]bool `json:"bind"`
+	}
+	if err := st.Get(ctx, "x:NetworkListener", nil, []string{"bind"}, &cur); err != nil {
+		return false, fmt.Errorf("list listeners: %w", err)
+	}
+	for _, l := range cur {
+		for addr := range l.Bind {
+			if strings.HasSuffix(addr, ":587") {
+				return false, nil
+			}
+		}
+	}
+	if _, err := st.Create(ctx, "x:NetworkListener", map[string]any{
+		"name": "submission", "protocol": "smtp", "bind": map[string]bool{"[::]:587": true},
+		"implicitTls": false, "useTls": true,
+	}); err != nil {
+		return false, fmt.Errorf("add submission listener: %w", err)
+	}
+	return true, nil
 }
 
 func allowAPIAddress(ctx context.Context, st *stalwart.Client, ip string) error {

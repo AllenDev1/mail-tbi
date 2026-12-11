@@ -163,11 +163,13 @@ func (s *Service) checkSecondFactor(ctx context.Context, login, code string) (bo
 	} else if err != nil {
 		return false, err
 	}
-	secret, err := s.unseal(sealed, login)
-	if err != nil {
-		return false, err
-	}
-	if step, ok := totp.Verify(secret, code, time.Now(), lastStep); ok {
+	// The authenticator secret is sealed with a key derived from
+	// STALWART_SERVICE_SECRET. If that changed (a restore with a new .env), the
+	// app codes cannot be checked, but recovery codes (hashed) still work, so
+	// people can get in, turn two-step off and set it up again.
+	if secret, err := s.unseal(sealed, login); err != nil {
+		slog.Error("two-step secret unreadable: was STALWART_SERVICE_SECRET changed? Recovery codes still work", "login", login, "err", err)
+	} else if step, ok := totp.Verify(secret, code, time.Now(), lastStep); ok {
 		if _, err := tx.Exec(ctx, `UPDATE two_factor SET last_step=$2 WHERE login=$1`, login, step); err != nil {
 			return false, err
 		}

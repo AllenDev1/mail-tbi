@@ -58,9 +58,13 @@ services:
     restart: unless-stopped
     logging: *logging
     entrypoint: ["/bin/sh", "-c"]
+    # On S3 a folder exists only while something is in it, so `mkdir` alone
+    # leaves the bucket invisible to Stalwart (every write fails). The empty
+    # marker object keeps it listed, also on a fresh R2 bucket after a restore.
     command:
       - >
         rclone mkdir r2crypt:${BLOB_BUCKET:-mail} &&
+        rclone touch r2crypt:${BLOB_BUCKET:-mail}/.bucket &&
         exec rclone serve s3 r2crypt:
         --addr :8333
         --auth-key "$${BLOB_S3_ACCESS_KEY},$${BLOB_S3_SECRET_KEY}"

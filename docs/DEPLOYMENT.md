@@ -47,8 +47,12 @@ Fill in `.env`:
   docker run --rm rclone/rclone obscure 'A-LONG-RANDOM-SECRET'
   ```
 
-  Store the **original** secrets in two offline places, such as the company password manager and a sealed paper copy. Without them, nobody can read the mail stored in R2, including you.
 - Set `STALWART_RECOVERY_ADMIN=admin:<random secret>` for the install.
+- **The offline copy.** Store these three values in two offline places, such as the company password manager and a sealed paper copy:
+  - the **original** R2 encryption password and salt (not the obscured values). Without them, nobody can read the mail or the backups stored in R2, including you;
+  - `STALWART_SERVICE_SECRET`. People's two-step sign-in secrets are sealed with it. With a different value, their authenticator codes stop working (recovery codes still do), and everyone has to set it up again.
+
+  Everything else in `.env` can be generated again or comes from Cloudflare (see [Disaster recovery](#7-disaster-recovery)).
 
 Then:
 
@@ -62,7 +66,7 @@ docker compose up -d --build postgres blobcrypt stalwart
 # 3. Configure Stalwart and create your own admin account (the password prints once)
 docker compose run --rm provision --admin you@thebrilliantideas.com
 
-# 4. Apply the encrypted blob store
+# 4. Apply the encrypted blob store and the 587 listener
 docker compose restart stalwart
 ```
 
@@ -73,6 +77,7 @@ Step 3 is safe to re-run. It:
 - creates the hidden service account, whose password works only from the API's address;
 - exempts the API's address from Stalwart's automatic IP ban, because every web and mobile sign-in reaches Stalwart from there (the API applies its own limits per real client IP);
 - points storage at the encrypting gateway;
+- adds mail-app submission on port 587 (STARTTLS); Stalwart only has 465 by default;
 - registers the TLS certificate;
 - turns off the AI spam module;
 - creates your admin account.
@@ -145,13 +150,75 @@ only at cut-over.
 | Upgrade Stalwart | Read its release notes, change `STALWART_VERSION`, run `docker compose up -d stalwart`. Back up first. |
 | Logs | `docker compose logs -f stalwart api` |
 | Backups | Nightly encrypted `pg_dump` of both databases to `r2crypt:backups/`, kept for 30 days. Mail bodies are already in R2. |
-| Restore a database | `docker compose exec -T blobcrypt rclone cat r2crypt:backups/stalwart/<file>.dump \| docker compose exec -T postgres pg_restore -U postgres -d stalwart --clean` |
+| List backups | `docker compose exec -T blobcrypt rclone lsl r2crypt:backups` |
+| Restore a database on this server | Stop Stalwart and the API first. `docker compose exec -T blobcrypt rclone cat r2crypt:backups/stalwart/<file>.dump \| docker compose exec -T postgres pg_restore -U postgres -d stalwart --clean --if-exists --single-transaction`. On a new server, see [Disaster recovery](#7-disaster-recovery). |
 | Emergency admin access | Set `STALWART_RECOVERY_ADMIN` again, run `docker compose up -d stalwart`, then remove it when done. |
 | Re-run provisioning (after changing `.env`) | Set `STALWART_RECOVERY_ADMIN`, `docker compose up -d stalwart`, `docker compose run --rm provision`, then empty it again. |
 | Admin locked out of two-step sign-in (no phone, no recovery codes) | Another admin uses **Reset two-step**. If there is none: `docker compose exec postgres psql -U postgres -d tbi -c "DELETE FROM two_factor WHERE login='you@…'"`. The password then still works only through the web app until provisioning or an admin password reset. |
+| Change `STALWART_SERVICE_SECRET` | Avoid it: everyone's two-step sign-in has to be set up again (they get in with a recovery code, turn it off and on). If you must, re-run provisioning as above and update the offline copy. |
 | Stalwart web admin | `ssh -L 8080:localhost:8080 server`, then open http://localhost:8080 |
 
-## 7. Before going live: tests to run on the real server
+## 7. Disaster recovery
+
+Use this when the server is lost. Mail bodies and the nightly database backups are in R2,
+encrypted. What you need:
+
+- the **offline copy** (R2 encryption password and salt, `STALWART_SERVICE_SECRET`);
+- access to the Cloudflare account, for a new R2 token if the old one is gone.
+
+What is lost: mail that arrived after the last backup. Its encrypted bodies are in R2, but
+the mailbox index that points to them is not. Run `backup.sh` more often than nightly if that
+window is too long.
+
+1. Prepare a new server as in sections 1 to 3, and point the `mail` DNS record at it. Also update reverse DNS and the SPF `a:` entries if the IP changed.
+2. Write `.env` as in section 4:
+   - the two R2 encryption values: `rclone obscure` the **original** secrets again. The obscured text comes out different each time; that is expected;
+   - `STALWART_SERVICE_SECRET` from the offline copy;
+   - every other secret new, and `STALWART_RECOVERY_ADMIN=admin:<random secret>`.
+3. Restore. Stalwart must not start before the databases are back:
+
+   ```sh
+   ../scripts/renew-certs.sh init
+   docker compose up -d postgres blobcrypt
+   docker compose exec -T blobcrypt rclone lsl r2crypt:backups   # newest file of each database
+   for db in stalwart tbi; do
+     f=$(docker compose exec -T blobcrypt rclone lsf r2crypt:backups/$db | sort | tail -1)
+     docker compose exec -T blobcrypt rclone cat "r2crypt:backups/$db/$f" \
+       | docker compose exec -T postgres pg_restore -U postgres -d $db --exit-on-error --single-transaction
+   done
+   docker compose up -d --build stalwart
+   docker compose run --rm provision          # new service password, API address, certificate
+   ```
+
+4. Empty `STALWART_RECOVERY_ADMIN=` and run `docker compose up -d --build`.
+5. Add the crontab lines from section 4, then run the smoke test (section 8).
+
+Accounts, passwords, DKIM keys, domains and all mail up to the backup come back as they
+were. Mail apps reconnect without changes. Web and phone sessions from before the backup
+still work, and other sessions sign in again.
+
+**Restore drill.** `tests/restore-drill.ts` proves all of this end to end:
+
+1. `seed` on the live server creates a drill account with two-step sign-in and a message with an attachment.
+2. Run `backup.sh`.
+3. Restore onto a scratch server with the steps above.
+4. `verify` against the scratch server checks the authenticator code, the message body and that the attachment is byte-identical.
+5. `cleanup` on the live server deletes the drill account.
+
+The file's header has the exact commands.
+
+## 8. Before going live: tests to run on the real server
+
+Run the smoke test first. From any machine with Node, it checks HTTPS, autoconfig, sign-in with two-step, web, IMAP and SMTP mail, certificates on 465, and that the server is not an open relay:
+
+```sh
+BASE_URL=https://mail.thebrilliantideas.com ADMIN_EMAIL=you@thebrilliantideas.com ADMIN_PASSWORD=… \
+  ADMIN_CODE=<current code from your authenticator app> npx tsx tests/smoke.ts
+```
+
+It creates two throwaway accounts and deletes them at the end.
+
+Also check that `docker compose up -d`, run a second time, lists every container as `Running`, with nothing recreated.
 
 These cannot be checked on a development machine:
 
@@ -162,6 +229,37 @@ These cannot be checked on a development machine:
    - Open old, uncached messages and large attachments, and time them.
    - If they are slow, raise `BLOB_CACHE_SIZE`.
 3. **Memory under load:** import one large mailbox with `scripts/migrate-mailbox.sh` and watch `docker stats`.
-4. **Restore drill:** restore last night's backup into a scratch server using only the offline copy of the keys.
+4. **Restore drill:** restore last night's backup into a scratch server using only the offline copy of the keys, with `tests/restore-drill.ts` (section 7).
 5. **Client addresses:** sign in to IMAP from a phone on mobile data (IPv4 and, if the server has it, IPv6) with a wrong password, and check that `docker compose logs stalwart` shows the phone's real public IP, not `10.250.0.1`. If it shows the gateway, `userland-proxy` is still on (see section 1).
 6. **Two-step sign-in:** with it turned on for a test account, IMAP login with that account's password must fail from outside.
+
+## 9. Dress rehearsal on a workstation
+
+`deploy/rehearsal/compose.rehearsal.yml` runs the production `docker-compose.yml` unchanged,
+with three stand-ins: an S3 server on a local volume instead of R2 (so you can inspect what
+would leave the server), Let's Encrypt's test CA (Pebble) instead of Let's Encrypt, and ports
+on `127.0.0.1` only (3025, 3465, 3587, 3993, 3190, 3080 for Stalwart; 3081 and 3443 for Nginx).
+
+1. Write `deploy/.env` as in section 4, with `MAIL_HOSTNAME=mail.rehearsal.test`, `PRIMARY_DOMAIN=rehearsal.test`, any `R2_ACCOUNT_ID`, and R2 keys of 16 or more characters (the fake S3 refuses shorter ones). Add:
+
+   ```
+   COMPOSE_FILE=docker-compose.yml:rehearsal/compose.rehearsal.yml
+   COMPOSE_PATH_SEPARATOR=:
+   COMPOSE_PROJECT_NAME=tbi-rehearsal
+   ```
+
+2. Point certbot at Pebble, then follow section 4 from `renew-certs.sh init` on:
+
+   ```sh
+   docker compose up -d pebble
+   docker compose run --rm --entrypoint sh certbot -c \
+     'printf "server = https://pebble:14000/dir\nno-verify-ssl = true\n" > /etc/letsencrypt/cli.ini'
+   ```
+
+3. Run the smoke test with `BASE_URL=https://127.0.0.1:3443 HTTP_URL=http://127.0.0.1:3081 MAIL_HOST=mail.rehearsal.test CONNECT_HOST=127.0.0.1 SMTP_PORT=3025 IMAP_PORT=3993 SUBMISSION_PORT=3587 SMTPS_PORT=3465 INSECURE_TLS=1`.
+4. Run `backup.sh` and the restore drill (section 7) into a second project. Check that the fake R2 holds only ciphertext: every object starts with `RCLONE`.
+5. Remove it all: `docker compose down -v`, then delete `deploy/.env`.
+
+On Windows (Git Bash) also set `MSYS_NO_PATHCONV=1`, so container paths such as `/var/www/acme`
+are not rewritten, and `BUILDX_BAKE_ENTITLEMENTS_FS=0` if `docker compose build` asks for
+additional privileges.
