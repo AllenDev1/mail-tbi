@@ -16,15 +16,20 @@ grant_stalwart() {
      chmod -R g+rX /etc/letsencrypt/live /etc/letsencrypt/archive'
 }
 
+# ECDSA P-384: NSA guidance (Dec 2026) asks to move off 256-bit curves. It is
+# certbot's current default, pinned here so a future default cannot change it.
+# Given on renewal too, so an older P-256 certificate switches at its next renewal.
+key="--key-type ecdsa --elliptic-curve secp384r1"
+
 if [ "${1:-}" = "init" ]; then
-  docker compose run --rm -p 80:80 certbot certonly --standalone \
+  docker compose run --rm -p 80:80 certbot certonly --standalone $key \
     --cert-name mail -d "$MAIL_HOSTNAME" --agree-tos --register-unsafely-without-email --non-interactive
   grant_stalwart
   exit 0
 fi
 
 before=$(docker compose run --rm --entrypoint sh certbot -c 'sha256sum /etc/letsencrypt/live/mail/fullchain.pem' | cut -c1-64)
-docker compose run --rm certbot renew --webroot -w /var/www/acme --quiet
+docker compose run --rm certbot renew $key --webroot -w /var/www/acme --quiet
 after=$(docker compose run --rm --entrypoint sh certbot -c 'sha256sum /etc/letsencrypt/live/mail/fullchain.pem' | cut -c1-64)
 
 if [ "$before" != "$after" ]; then
