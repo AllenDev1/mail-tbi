@@ -36,7 +36,7 @@ Everything fits in roughly 1.7 GB of RAM at the caps. Idle use is much lower.
 - **Backend: Go** (not Fastify). It is one static binary in a distroless image, uses about 15 MB of RAM, and has few dependencies to patch.
 - **Job queue: PostgreSQL** (not BullMQ). Jobs use `FOR UPDATE SKIP LOCKED` with `LISTEN/NOTIFY`, which avoids running Redis. Jobs are deduplicated, retried with exponential backoff, recovered after a crash and pruned after 14 days. Recurring jobs are the session cleanup (hourly) and the DNS health check (daily).
 - **Mail protocol: JMAP.** Web and mobile share one TypeScript client (`packages/jmap`). The API proxies JMAP to Stalwart and authenticates as the signed-in user through a hidden service account (`user%service` impersonation). User passwords are checked once at sign-in and are never stored by the API.
-- **Stalwart 1.x keeps its settings in the database.** `deploy/stalwart/config.json` only says where Postgres is. Domains, accounts, the blob store, the TLS certificate and spam settings are written idempotently through Stalwart's management API by `api provision` and by the admin panel.
+- **Stalwart 1.x keeps its settings in the database.** `deploy/stalwart/config.json` only says where Postgres is. Domains, accounts, the blob store, the TLS certificate and spam settings are written idempotently through Stalwart's management API by the `provision` step (`docker compose run --rm provision`) and by the admin panel.
 
 ## Multiple domains
 
@@ -62,13 +62,17 @@ such as `info@nepaler.com` deliver to several people.
 
 ## Security
 
+- **TLS:** TLS 1.2 and 1.3 only.
+  - Nginx (OpenSSL 3.5) and Stalwart both negotiate the hybrid post-quantum key exchange X25519MLKEM768 with clients that support it (current browsers). Traffic recorded today cannot be decrypted later even if the elliptic-curve part is broken.
+  - The certificate key is ECDSA P-384, following the NSA guidance of December 2026.
+  - Stored data uses only symmetric encryption, which that guidance does not affect: XSalsa20-Poly1305 for R2, AES-256-GCM for two-step secrets.
 - **Sessions:** random 256-bit tokens, stored only as SHA-256 hashes.
   - The web app uses an HttpOnly, Secure, SameSite=Strict cookie. Every write must also carry the `X-TBI-Request` header (CSRF protection).
   - Mobile apps keep a bearer token in the iOS Keychain or Android Keystore.
   - Each session is checked against the directory every 5 minutes. Removing a person, changing their password or changing their role ends their sessions.
   - Sessions end after 30 days, or after 7 days unused. **Sign out everywhere** ends them all.
 - **Two-step sign-in (TOTP, RFC 6238):** optional for everyone, required for the admin console.
-  - The secret is sealed with AES-256-GCM, using a key derived from the service secret, so a database dump alone cannot produce codes.
+  - The secret is sealed with AES-256-GCM, using a key derived from the service secret, so a database dump alone cannot produce codes. That is why the service secret belongs in the offline copy of the keys. With a different one, authenticator codes stop working, and only recovery codes still get people in.
   - Each code works once (replay protection). Ten single-use recovery codes are stored only as hashes.
   - While it is on, the account's Stalwart password is accepted only from the API's address. IMAP and SMTP from the internet then refuse the password alone, so the second step cannot be bypassed through a mail app.
 - **Brute force:** only failures count, so nobody can lock another person out by guessing.
@@ -100,7 +104,7 @@ such as `info@nepaler.com` deliver to several people.
 
 No confidential internal mail is sent to outside services:
 
-- The AI spam module (`SpamAi`) is **disabled** by `api provision`.
+- The AI spam module (`SpamAi`) is **disabled** by the `provision` step.
 - Mail between employees never leaves the server.
 - There are no external fonts, analytics or CDNs. The web app's CSP allows only the mail host itself.
 
@@ -113,6 +117,11 @@ Both are normal for a spam filter. To disable either, change it in Stalwart's ad
 
 ## Known limits and next phases
 
+See also the project status in the [README](../README.md#status-december-2026).
+
+- No app passwords yet. People with two-step sign-in can use only the web and mobile apps, not Outlook, Apple Mail or Thunderbird.
+- Mail that arrives between the last database backup and the loss of the server is lost: its encrypted bodies are in R2, but the index that points to them is not. Back up more often than nightly to shrink that window.
+- No monitoring or alerts yet (disk space, certificate expiry, failed backups).
 - Push notifications on mobile are not built yet. The app refreshes every 60 seconds while open and when it returns to the foreground.
 - Attachments can be read and sent on the web. Mobile lists them and sends them to the web app.
 - Calendar and contacts: Stalwart already supports CalDAV and CardDAV, but there is no UI for them yet.

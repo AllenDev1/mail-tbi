@@ -12,9 +12,41 @@ packages/jmap   Shared TypeScript client used by web and mobile
 backend         Go API: sign-in, JMAP proxy, administration, job queue
 deploy          Docker Compose, Nginx, Postgres and Stalwart configuration
 scripts         dev-up, certificates, backups, mailbox migration
-tests           End-to-end test and demo data seeding
+tests           End-to-end test, demo data, smoke test and restore drill for real servers
 docs            Architecture, deployment, migration from Zoho
 ```
+
+## Status (December 2026)
+
+**Built and tested in development** (73 end-to-end checks, Go unit tests):
+
+- Webmail with safe HTML reading, phishing labels, image blocking and keyboard shortcuts; admin panel for people, groups, domains and the audit log.
+- Several company domains on one server. One-click DNS setup through Cloudflare (DKIM, merged SPF, DMARC), and split delivery with Zoho until a domain's MX moves, with undo.
+- Two-step sign-in (required for admins), self-service password change, session limits and "sign out everywhere".
+- Message bodies encrypted with company-held keys before they reach Cloudflare R2. Nightly encrypted database backups.
+- iOS and Android app (Expo), run in simulators only so far.
+
+**Verified in a production dress rehearsal** (the production Compose file on a workstation, with a fake R2 and a test certificate authority):
+
+- smoke test 20/20: HTTPS, autoconfig, web, IMAP and SMTP (587 and 465), no open relay;
+- only ciphertext reaches R2;
+- certificate issue and renewal;
+- full restore of a lost server from R2 plus the offline keys: accounts, two-step sign-in and mail all came back.
+
+See [DEPLOYMENT.md](docs/DEPLOYMENT.md) sections 7 to 9.
+
+**Not done yet:**
+
+- **No production server yet.** The first install, the pre-live tests (deliverability, R2 speed, memory, real client IPs) and a restore drill on the real server are still ahead ([DEPLOYMENT.md](docs/DEPLOYMENT.md)).
+- **No domain has moved from Zoho** ([MIGRATION.md](docs/MIGRATION.md)).
+- **Mobile:** no store builds yet (needs Apple and Google developer accounts), and no push notifications.
+- **Mail apps:** no app passwords yet, so people with two-step sign-in cannot use Outlook, Apple Mail or Thunderbird.
+- **Operations:** no CI on GitHub, and no monitoring or alerts (disk, certificate, backup failures).
+- **Not built:** calendar and contacts screens. Stalwart already serves CalDAV and CardDAV.
+- **Before going live:**
+  - decide how often to back up (with nightly backups, losing the server loses up to a day of mail);
+  - pin the rclone and certbot image versions;
+  - confirm the Stalwart version has the fix for CVE-2026-81036. Its OAuth pages are not reachable from the internet here.
 
 ## Run it locally
 
@@ -36,7 +68,7 @@ mapping in `deploy/docker-compose.dev.yml` and use your computer's LAN IP.
 ## Documentation
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): components, decisions, security and privacy model
-- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): server, DNS, first install, operations
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): server, DNS, first install, operations, disaster recovery, pre-live tests, dress rehearsal
 - [docs/MIGRATION.md](docs/MIGRATION.md): moving from Zoho while keeping Zoho for automated mail
 - [docs/ADMIN-GUIDE.md](docs/ADMIN-GUIDE.md): managing people, groups and domains, and safety labels for users
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): code map, HTTP API, environment variables, jobs, tests, mobile builds
