@@ -23,6 +23,7 @@ export function Compose({ init, me, onClose, onSent }: { init: ComposeInit; me: 
   const [cc, setCc] = useState(init.cc ?? '')
   const [bcc, setBcc] = useState('')
   const [showCc, setShowCc] = useState(!!init.cc)
+  const [showBcc, setShowBcc] = useState(false)
   const [subject, setSubject] = useState(init.subject ?? '')
   const [text, setText] = useState(init.text ?? '')
   const [attachments, setAttachments] = useState(init.attachments ?? [])
@@ -108,10 +109,11 @@ export function Compose({ init, me, onClose, onSent }: { init: ComposeInit; me: 
             )}
             <label>To
               <input value={to} onChange={(e) => setTo(e.target.value)} autoFocus={!init.to} />
-              {!showCc && <button className="link" onClick={() => setShowCc(true)}>Cc Bcc</button>}
+              {!showCc && <button type="button" className="link" title="Add Cc recipients" onClick={() => setShowCc(true)}>Cc</button>}
+              {!showBcc && <button type="button" className="link" title="Add Bcc recipients" onClick={() => setShowBcc(true)}>Bcc</button>}
             </label>
-            {showCc && <label>Cc<input value={cc} onChange={(e) => setCc(e.target.value)} /></label>}
-            {showCc && <label>Bcc<input value={bcc} onChange={(e) => setBcc(e.target.value)} /></label>}
+            {showCc && <label>Cc<input value={cc} onChange={(e) => setCc(e.target.value)} autoFocus={!init.cc} /></label>}
+            {showBcc && <label>Bcc<input value={bcc} onChange={(e) => setBcc(e.target.value)} autoFocus /></label>}
             <label>Subject<input value={subject} onChange={(e) => setSubject(e.target.value)} /></label>
           </div>
           <textarea ref={bodyRef} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message" />
