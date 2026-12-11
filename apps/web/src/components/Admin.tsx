@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import type { AdminDomain, AdminGroup, AdminUser, AuditEntry, DnsReport, Me } from '@tbi/jmap'
+import type { AdminDomain, AdminGroup, AdminUser, AuditEntry, CloudflareZones, DnsChange, DnsReport, Me, MxPreview } from '@tbi/jmap'
 import { api, errorText, generatePassword, href } from '../lib'
 import { Icon, type IconName } from './Icons'
 
@@ -244,12 +244,41 @@ function Groups({ me }: { me: Me }) {
 
 // ------------------------------------------------------------------- domains
 
-const listDomains = () => api.domains()
+const loadDomains = () => Promise.all([api.domains(), api.cloudflareZones()])
 
 function Domains() {
-  const { data: domains, error, setError, reload } = useLoad(listDomains)
-  const [name, setName] = useState('')
+  const { data, error, setError, reload } = useLoad(loadDomains)
+  const [domains, cf] = data ?? [[] as AdminDomain[], undefined]
   const [open, setOpen] = useState<string | null>(null)
+  const [results, setResults] = useState<Record<string, DnsChange[]>>({})
+  const [busy, setBusy] = useState<Record<string, boolean>>({})
+  const [progress, setProgress] = useState('')
+  const [name, setName] = useState('')
+
+  const zones = cf?.zones ?? []
+  const names = [...new Set([...domains.map((d) => d.name), ...zones.map((z) => z.name)])].sort()
+  const waiting = zones.filter((z) => !z.hosted && z.status === 'active')
+
+  async function setup(n: string) {
+    setBusy((b) => ({ ...b, [n]: true }))
+    try {
+      const r = await api.setupDomain(n)
+      setResults((prev) => ({ ...prev, [n]: r.changes }))
+    } catch (e) {
+      setResults((prev) => ({ ...prev, [n]: [{ action: 'failed', kind: 'SETUP', type: '', name: n, content: '', note: errorText(e) }] }))
+    } finally {
+      setBusy((b) => ({ ...b, [n]: false }))
+    }
+  }
+
+  async function setupAll() {
+    for (const [i, z] of waiting.entries()) {
+      setProgress(`Setting up ${z.name} (${i + 1} of ${waiting.length})…`)
+      await setup(z.name)
+    }
+    setProgress('')
+    reload()
+  }
 
   async function add(e: FormEvent) {
     e.preventDefault()
@@ -263,78 +292,234 @@ function Domains() {
 
   return (
     <>
-      <div className="admin-head"><h2>Domains</h2></div>
+      <div className="admin-head">
+        <h2>Domains</h2>
+        {waiting.length > 0 && (
+          <button className="btn primary" disabled={!!progress} onClick={setupAll}>
+            {progress || `Set up all (${waiting.length})`}
+          </button>
+        )}
+      </div>
       <p className="muted">
-        Every domain is served by the same server. Adding a domain is safe while its mail still goes to Zoho:
-        nothing changes for it until you update its MX record at cut-over.
+        Every domain is served by <b>one</b> mail server. <b>Set up</b> publishes the DNS records a domain needs and is
+        safe while its mail still goes to Zoho. Mail only moves here when you choose <b>Switch mail here</b>, and that can be undone.
       </p>
       {error && <Notice kind="error">{error}</Notice>}
-      <form className="card form inline" onSubmit={add}>
-        <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="example.com" />
-        <button className="btn primary">Add domain</button>
-      </form>
+      <CloudflareCard cf={cf} />
       <ul className="domains">
-        {(domains ?? []).map((d) => (
-          <DomainRow key={d.name} d={d} open={open === d.name} toggle={() => setOpen(open === d.name ? null : d.name)} />
-        ))}
+        {names.map((n) => {
+          const d = domains.find((x) => x.name === n)
+          return (
+            <DomainRow key={n} name={n} d={d} zone={zones.find((z) => z.name === n)} cfConnected={!!cf?.connected && !cf.error}
+              open={open === n} toggle={() => setOpen(open === n ? null : n)}
+              busy={!!busy[n]} changes={results[n]}
+              onSetup={async () => { await setup(n); reload(); setOpen(n) }} />
+          )
+        })}
       </ul>
+      <form className="card form inline add-domain" onSubmit={add}>
+        <span className="muted small">Domain not on Cloudflare? Add it here and copy its records by hand:</span>
+        <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="example.com" />
+        <button className="btn ghost">Add domain</button>
+      </form>
     </>
   )
 }
 
-function DomainRow({ d, open, toggle }: { d: AdminDomain; open: boolean; toggle: () => void }) {
-  const [report, setReport] = useState<DnsReport | undefined>(d.health)
-  const [busy, setBusy] = useState(false)
+function CloudflareCard({ cf }: { cf?: CloudflareZones }) {
+  if (!cf) return null
+  if (!cf.connected) {
+    return (
+      <Notice>
+        <b>Connect Cloudflare for one-click setup.</b> Create a Cloudflare API token with <i>Zone: Read</i> and <i>DNS: Edit</i> on
+        all zones, set it as <code>CLOUDFLARE_API_TOKEN</code> on the server and restart the API. Every domain in the account,
+        including ones you add later, then appears here ready to set up.
+      </Notice>
+    )
+  }
+  if (cf.error) return <Notice kind="error"><b>Cloudflare refused the request:</b> {cf.error}. Check the token's permissions.</Notice>
+  return (
+    <p className="cf-status small"><Icon name="check" size={14} /> Connected to Cloudflare: {cf.zones.length} domain{cf.zones.length === 1 ? '' : 's'} found.
+      Records this server creates are labelled “Managed by TBI Mail”.</p>
+  )
+}
+
+function DomainRow({ name, d, zone, cfConnected, open, toggle, busy, changes, onSetup }: {
+  name: string; d?: AdminDomain; zone?: CloudflareZones['zones'][number]; cfConnected: boolean
+  open: boolean; toggle: () => void; busy: boolean; changes?: DnsChange[]; onSetup: () => void
+}) {
+  const hosted = !!d
+  const [report, setReport] = useState<DnsReport | undefined>(d?.health)
+  const [checking, setChecking] = useState(false)
   const [error, setError] = useState('')
 
   const check = useCallback(async () => {
-    setBusy(true)
+    if (!hosted) return
+    setChecking(true)
     setError('')
-    try { setReport(await api.checkDomain(d.name)) } catch (e) { setError(errorText(e)) } finally { setBusy(false) }
-  }, [d.name])
+    try { setReport(await api.checkDomain(name)) } catch (e) { setError(errorText(e)) } finally { setChecking(false) }
+  }, [name, hosted])
 
-  useEffect(() => { if (open) check() }, [open, check])
+  useEffect(() => { if (open) check() }, [open, check, changes])
 
-  const status = !report ? 'unknown' : report.ok ? 'ready' : report.receivingHere ? 'attention' : 'setup'
-  const label = { unknown: 'Not checked', ready: 'Live here', attention: 'Needs attention', setup: report?.currentProvider === 'none' ? 'No mail yet' : `Receiving at ${report?.currentProvider ?? '…'}` }[status]
+  const status = !hosted ? 'none' : !report ? 'unknown' : report.ok ? 'ready' : report.receivingHere ? 'attention' : 'setup'
+  const label = {
+    none: zone?.status === 'active' || !zone ? 'Not set up' : `Cloudflare: ${zone.status}`,
+    unknown: 'Not checked', ready: 'Live here', attention: 'Needs attention',
+    setup: report?.currentProvider === 'none' ? 'Ready · no mail yet' : `Ready · mail still at ${report?.currentProvider ?? '…'}`,
+  }[status]
+  const canAct = cfConnected && !!zone
 
   return (
     <li className={`domain ${open ? 'open' : ''}`}>
-      <button className="domain-head" onClick={toggle}>
-        <Icon name="globe" /> <b>{d.name}</b>
-        <span className={`chip ${status}`}>{label}</span>
-        <span className="spacer" />
-        {report && <span className="muted small">checked {new Date(report.checkedAt).toLocaleString()}</span>}
-      </button>
-      {open && (
+      <div className="domain-head">
+        <button className="domain-toggle" onClick={toggle} aria-expanded={open}>
+          <Icon name="globe" /> <b>{name}</b>
+          <span className={`chip ${status}`}>{label}</span>
+        </button>
+        {canAct && !hosted && <button className="btn primary" disabled={busy} onClick={onSetup}>{busy ? 'Setting up…' : 'Set up'}</button>}
+        {canAct && hosted && (
+          <button className="btn ghost" disabled={busy} onClick={onSetup} title="Publish any missing or outdated records">
+            {busy ? 'Updating…' : report && !report.ok && !changes ? 'Fix DNS' : 'Update DNS'}
+          </button>
+        )}
+      </div>
+      {(open || changes) && (
         <div className="domain-body">
           {error && <Notice kind="error">{error}</Notice>}
-          <p className="muted small">
-            Add or update these records at your DNS host (Cloudflare: “DNS only”, grey cloud).
-            The SPF value keeps every sender you already use, such as Zoho SMTP, and adds this server.
-          </p>
-          <table className="grid dns">
-            <thead><tr><th /><th>Record</th><th>Name</th><th>Value to publish</th><th>Currently</th></tr></thead>
-            <tbody>
-              {report?.checks.map((c, i) => (
-                <tr key={i} className={c.status}>
-                  <td><span className={`dot ${c.status}`} title={c.status} /></td>
-                  <td>{c.kind === 'OTHER' ? c.type : c.kind}</td>
-                  <td className="mono small">{c.name}</td>
-                  <td className="mono small value">
-                    <span>{c.expected}</span>
-                    <button className="icon-btn" title="Copy" onClick={() => navigator.clipboard.writeText(c.expected)}><Icon name="copy" size={14} /></button>
-                    {c.note && <div className="note">{c.note}</div>}
-                  </td>
-                  <td className="mono small">{c.found?.join('\n') || '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <button className="btn ghost" disabled={busy} onClick={check}>{busy ? 'Checking…' : 'Check again'}</button>
+          {changes && <ChangeList changes={changes} />}
+          {open && !hosted && (
+            <p className="muted small">
+              {canAct
+                ? 'Set up adds this domain to the mail server and publishes its DKIM, SPF, DMARC and auto-discovery records in Cloudflare. It does not change where mail is delivered.'
+                : 'Add this domain with the form below, then copy its records into your DNS host.'}
+            </p>
+          )}
+          {open && hosted && (
+            <>
+              {canAct && <MxPanel name={name} onChanged={check} />}
+              <h4>DNS records</h4>
+              <p className="muted small">
+                {canAct ? 'What the internet sees right now. Changes made in Cloudflare can take a few minutes to show here.'
+                  : 'Add or update these records at your DNS host (Cloudflare: “DNS only”, grey cloud). The SPF value keeps every sender you already use, such as Zoho SMTP, and adds this server.'}
+              </p>
+              <table className="grid dns">
+                <thead><tr><th /><th>Record</th><th>Name</th><th>Value to publish</th><th>Currently</th></tr></thead>
+                <tbody>
+                  {report?.checks.map((c, i) => (
+                    <tr key={i} className={c.status}>
+                      <td><span className={`dot ${c.status}`} title={c.status} /></td>
+                      <td>{c.kind === 'OTHER' ? c.type : c.kind}</td>
+                      <td className="mono small">{c.name}</td>
+                      <td className="mono small value">
+                        <span>{c.expected}</span>
+                        <button className="icon-btn" title="Copy" onClick={() => navigator.clipboard.writeText(c.expected)}><Icon name="copy" size={14} /></button>
+                        {c.note && <div className="note">{c.note}</div>}
+                      </td>
+                      <td className="mono small">{c.found?.join('\n') || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <button className="btn ghost" disabled={checking} onClick={check}>{checking ? 'Checking…' : 'Check again'}</button>
+            </>
+          )}
         </div>
       )}
     </li>
+  )
+}
+
+const ACTION_LABEL: Record<DnsChange['action'], string> = {
+  create: 'Added', update: 'Updated', delete: 'Removed', keep: 'Already correct', skip: 'Needs you', failed: 'Failed',
+}
+
+function ChangeList({ changes }: { changes: DnsChange[] }) {
+  const [all, setAll] = useState(false)
+  const shown = all ? changes : changes.filter((c) => c.action !== 'keep')
+  const kept = changes.length - changes.filter((c) => c.action !== 'keep').length
+  return (
+    <div className="changes">
+      {shown.length === 0 && <Notice kind="ok">Everything was already correct. Nothing changed.</Notice>}
+      {shown.length > 0 && (
+        <table className="grid">
+          <tbody>
+            {shown.map((c, i) => (
+              <tr key={i}>
+                <td><span className={`badge ${c.action}`}>{ACTION_LABEL[c.action]}</span></td>
+                <td className="small">{c.kind}</td>
+                <td className="mono small">{c.name}</td>
+                <td className="mono small value">{c.content}{c.note && <div className="note">{c.note}</div>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {kept > 0 && <button className="link small" onClick={() => setAll(!all)}>{all ? 'Hide' : 'Show'} {kept} unchanged record{kept === 1 ? '' : 's'}</button>}
+    </div>
+  )
+}
+
+function MxPanel({ name, onChanged }: { name: string; onChanged: () => void }) {
+  const [p, setP] = useState<MxPreview>()
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [done, setDone] = useState('')
+
+  const load = useCallback(() => { api.mxPreview(name).then(setP, (e) => setError(errorText(e))) }, [name])
+  useEffect(load, [load])
+
+  async function run(fn: () => Promise<unknown>, message: string) {
+    setBusy(true)
+    setError('')
+    try {
+      await fn()
+      setDone(message)
+      setConfirming(false)
+      load()
+      onChanged()
+    } catch (e) { setError(errorText(e)) } finally { setBusy(false) }
+  }
+
+  if (!p) return error ? <Notice kind="error">{error}</Notice> : null
+  const where = p.currentProvider === 'none' ? 'nowhere yet (no MX record)' : p.currentProvider
+  return (
+    <div className="mx-panel card">
+      <h4>Where mail is delivered</h4>
+      {done && <Notice kind="ok">{done}</Notice>}
+      {error && <Notice kind="error">{error}</Notice>}
+      {p.live ? (
+        <p>Mail for <b>{name}</b> is delivered to this server.</p>
+      ) : (
+        <p>Mail for <b>{name}</b> currently goes to <b>{where}</b>{p.current.length > 0 && <span className="mono small"> ({p.current.join(', ')})</span>}.</p>
+      )}
+      {!p.live && !confirming && <button className="btn" onClick={() => { setDone(''); setConfirming(true) }}>Switch mail here…</button>}
+      {!p.live && confirming && (
+        <div className="confirm">
+          <p>
+            The MX records <span className="mono small">{p.current.join(', ') || '(none)'}</span> will be replaced by{' '}
+            <span className="mono small">{p.target}</span>. The old records are saved, so you can undo this.
+          </p>
+          {p.warnings.length > 0 && (
+            <Notice kind="error">
+              <ul>{p.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+            </Notice>
+          )}
+          <button className="btn primary" disabled={busy} onClick={() => run(() => api.switchMx(name), `Mail for ${name} now comes to this server. Other mail servers notice within minutes to a few hours.`)}>
+            {busy ? 'Switching…' : p.warnings.length ? 'Switch anyway' : 'Switch now'}
+          </button>{' '}
+          <button className="btn ghost" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
+        </div>
+      )}
+      {p.canUndo && (
+        <button className="btn ghost danger" disabled={busy}
+          onClick={() => confirm(`Put back the previous MX records for ${name}? Mail will go to the old provider again.`) &&
+            run(() => api.undoMx(name), `The previous MX records for ${name} are back.`)}>
+          Undo switch
+        </button>
+      )}
+    </div>
   )
 }
 

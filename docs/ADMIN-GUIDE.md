@@ -20,13 +20,25 @@ to their own addresses.
 
 ### Domains
 
-1. Add the domain.
-2. Click the domain to open its DNS records, and copy each record into Cloudflare. Every record shows a status:
-   - ✓ means it is correct;
-   - otherwise the panel shows the value to set.
-3. The status label shows where mail for the domain goes today: Zoho, Google, Microsoft, "No mail yet", or TBI Mail.
+When Cloudflare is connected, every domain in the Cloudflare account is listed automatically,
+including new ones you add there later.
 
-See [MIGRATION.md](MIGRATION.md) before changing the MX record of a domain that is still on Zoho.
+- **Set up** (or **Set up all**): prepares the domain and publishes its DNS records in
+  Cloudflare. It is safe at any time: mail keeps going where it goes today.
+- **Update DNS / Fix DNS**: publishes anything missing or outdated again. Nothing is
+  removed, and existing SPF senders and DMARC policies are kept.
+- **Switch mail here** (open the domain): moves the domain's mail to this server. It shows
+  what will change and warns you first, for example when nobody has an address on the
+  domain yet. **Undo switch** puts the previous records back.
+
+The status label shows where mail for each domain goes today: "Not set up", "Ready · mail
+still at Zoho", "Ready · no mail yet", "Live here" or "Needs attention". Open a domain to
+see every DNS record with its live status.
+
+Domains that aren't on Cloudflare can still be added with **Add domain** at the bottom.
+You then copy their records by hand.
+
+See [MIGRATION.md](MIGRATION.md) before switching a domain that still receives mail at Zoho.
 
 ### System and audit
 

@@ -293,13 +293,24 @@ func (c *Client) Domains(ctx context.Context) ([]Domain, error) {
 // CreateDomain adds a hosted domain with server-managed DKIM keys and manual
 // DNS (records are published by the admin; nothing changes for the domain
 // until its MX points here).
-func (c *Client) CreateDomain(ctx context.Context, name string) (string, error) {
+// CreateDomain adds a hosted domain. relay=true is for a domain whose mail is
+// still received elsewhere (e.g. Zoho): mail from our users to addresses that
+// do not exist here is then passed on to the domain's current MX instead of
+// being rejected as "mailbox does not exist".
+func (c *Client) CreateDomain(ctx context.Context, name string, relay bool) (string, error) {
 	return c.Create(ctx, "x:Domain", map[string]any{
 		"name":                  name,
 		"certificateManagement": Variant{"Manual"},
 		"dnsManagement":         Variant{"Manual"},
 		"dkimManagement":        Variant{"Automatic"},
+		"allowRelaying":         relay,
 	})
+}
+
+// SetDomainRelaying switches split delivery on (mail still received elsewhere)
+// or off (this server is the domain's MX).
+func (c *Client) SetDomainRelaying(ctx context.Context, id string, relay bool) error {
+	return c.Update(ctx, "x:Domain", id, map[string]any{"allowRelaying": relay})
 }
 
 // DomainZone returns the BIND-style zone text Stalwart generates for the domain.

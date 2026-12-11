@@ -91,23 +91,43 @@ Open `https://mail.thebrilliantideas.com` and sign in.
 
 ## 5. Add domains
 
-In **Admin → Domains**, add `thebrilliantideas.com` (already present), `nepaler.com`,
-`nepedu.com` and any others. Clicking a domain lists every record with its
-current status.
+### With Cloudflare (recommended): one click per domain
 
-Records you can publish **right away**, without affecting current mail:
+1. Create a token at Cloudflare → **My Profile → API Tokens → Create token → Custom token**:
+   - **Permissions:** `Zone · Zone · Read` and `Zone · DNS · Edit`.
+   - **Zone resources:** `Include · All zones`. Domains you add to Cloudflare later are then covered without a new token.
+   - **Client IP address filtering:** the server's IP. A stolen token is then useless anywhere else.
+2. Put it in `.env` as `CLOUDFLARE_API_TOKEN=…`, then run `docker compose up -d api`.
+3. Open **Admin → Domains**. Every Cloudflare domain is listed. Click **Set up** on a domain, or **Set up all**.
 
-- **DKIM** (`v1-ed25519-…._domainkey`, `v1-rsa-…._domainkey`). These selector names do not collide with Zoho's `zmail._domainkey`.
-- **SPF.** The panel shows the merged value: it keeps `include:zohomail.com` and any other senders, and adds `a:mail.thebrilliantideas.com`.
-- **DMARC.** Start with `v=DMARC1; p=none; rua=mailto:postmaster@<domain>` to collect reports. Move to `p=quarantine` once the reports show only legitimate senders.
+**Set up** never changes where mail is delivered. It:
 
-Records to change **only at cut-over** (see [MIGRATION.md](MIGRATION.md)):
+- adds the domain to the mail server, which creates its DKIM keys;
+- publishes **DKIM**. The selectors `v1-ed25519-…` and `v1-rsa-…` don't collide with Zoho's `zmail`;
+- **merges SPF** into the existing record: `include:zohomail.com` and other senders stay, and `a:mail.thebrilliantideas.com` is added. A domain with no SPF gets one that also allows its current provider;
+- adds **DMARC** `p=none` (report-only) **only if the domain has no DMARC record**. An existing policy is never replaced;
+- adds IMAP and SMTP auto-discovery (SRV), TLS reporting and Thunderbird `autoconfig`, but only where nothing exists yet;
+- turns on **split delivery**: while the domain's MX still points to Zoho, mail from TBI Mail users to an address that isn't here yet is passed on to Zoho instead of bouncing.
 
-- **MX** → `mail.thebrilliantideas.com`.
+Every record it creates is labelled "Managed by TBI Mail" in Cloudflare, and every
+change is written to the audit log. Running it again is safe. Use **Update DNS** or
+**Fix DNS** whenever the daily check shows a problem.
 
-Keep Zoho's records (`zmail._domainkey`, the `zb…` verification CNAME and `include:zohomail.com`) for as long as anything still sends through Zoho.
+**Switch mail here** (in the domain's panel) moves the MX when you are ready (see
+[MIGRATION.md](MIGRATION.md)):
 
-The daily DNS check records each domain's state, and the panel shows it.
+- It first shows the exact change, and warnings if the domain isn't ready (records missing, or nobody has an address there yet).
+- It saves the old MX records, then turns split delivery off.
+- **Undo switch** restores the saved records and turns split delivery back on.
+
+Leave the apex `A`/`www` records (the website) and Zoho's `zmail._domainkey`, `zb…`
+verification and `include:zohomail.com` alone. Setup never touches them.
+
+### Without Cloudflare
+
+Use **Add domain** at the bottom of **Admin → Domains**. Clicking the domain lists every
+record with its value and current status. Copy them into your DNS host, and change MX
+only at cut-over.
 
 ## 6. Operations
 

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AllenDev1/mail-tbi/backend/internal/admin"
 	"github.com/AllenDev1/mail-tbi/backend/internal/config"
 	"github.com/AllenDev1/mail-tbi/backend/internal/stalwart"
 )
@@ -58,10 +59,13 @@ func provision(ctx context.Context, args []string) error {
 	}
 	primaryID := dir.DomainID(primary)
 	if primaryID == "" {
-		if primaryID, err = st.CreateDomain(ctx, primary); err != nil {
+		// While the domain's MX still points elsewhere (e.g. Zoho), mail from our
+		// users to its addresses that are not here yet is passed on to that MX.
+		relay := admin.SplitDelivery(ctx, primary, cfg.MailHostname)
+		if primaryID, err = st.CreateDomain(ctx, primary, relay); err != nil {
 			return fmt.Errorf("create domain %s: %w", primary, err)
 		}
-		step("created domain %s (DKIM keys generated)", primary)
+		step("created domain %s (DKIM keys generated, split delivery %v)", primary, relay)
 	} else {
 		step("domain %s exists", primary)
 	}

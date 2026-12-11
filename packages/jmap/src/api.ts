@@ -1,5 +1,5 @@
 import { request, type Transport } from './transport'
-import type { AdminDomain, AdminGroup, AdminUser, AuditEntry, DnsReport, Me } from './types'
+import type { AdminDomain, AdminGroup, AdminUser, AuditEntry, CloudflareZones, DnsChange, DnsReport, Me, MxPreview } from './types'
 
 /** Client for the TBI backend's own endpoints (sign-in and admin console). */
 export class TbiApi {
@@ -51,6 +51,24 @@ export class TbiApi {
   }
   checkDomain(name: string) {
     return request<DnsReport>(this.t, 'GET', `/api/admin/domains/${encodeURIComponent(name)}/dns`)
+  }
+  /** Zones in the connected Cloudflare account (connected=false when no token is set). */
+  cloudflareZones() {
+    return request<CloudflareZones>(this.t, 'GET', '/api/admin/cloudflare')
+  }
+  /** Hosts the domain and publishes DKIM, SPF (merged), DMARC and discovery records. Never touches MX. */
+  setupDomain(name: string) {
+    return request<{ created: boolean; changes: DnsChange[] }>(this.t, 'POST', `/api/admin/domains/${encodeURIComponent(name)}/setup`)
+  }
+  mxPreview(name: string) {
+    return request<MxPreview>(this.t, 'GET', `/api/admin/domains/${encodeURIComponent(name)}/mx`)
+  }
+  /** Points the domain's MX at this server; the old records are saved for undoMx. */
+  switchMx(name: string) {
+    return request<{ changes: DnsChange[] }>(this.t, 'POST', `/api/admin/domains/${encodeURIComponent(name)}/mx`)
+  }
+  undoMx(name: string) {
+    return request<{ changes: DnsChange[] }>(this.t, 'DELETE', `/api/admin/domains/${encodeURIComponent(name)}/mx`)
   }
   system() {
     return request<{ jobs: Record<string, number>; activeSessions: number; mailHost: string }>(this.t, 'GET', '/api/admin/system')

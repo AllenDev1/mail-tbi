@@ -1,6 +1,7 @@
 # Local development / integration stack: Postgres + Stalwart + encrypting blob
 # gateway + API. Identical to production except: no TLS, no Nginx, and the
-# gateway encrypts into a local folder instead of Cloudflare R2.
+# gateway encrypts into a local folder instead of Cloudflare R2, and a fake
+# Cloudflare DNS API stands in for the real one.
 #
 #   scripts/dev-up.sh            # creates deploy/.env.dev, starts and provisions everything
 #   npm run dev:web              # http://localhost:5199  (sign in as boss@tbi.test)
@@ -72,12 +73,23 @@ services:
       - "127.0.0.1:2525:25"
       - "127.0.0.1:1587:587"
 
+  # Stand-in for the Cloudflare DNS API, seeded like the real account (tests/fake-cloudflare.mjs).
+  fakecf:
+    image: node:22-alpine
+    command: ["node", "/app/fake-cloudflare.mjs"]
+    volumes:
+      - ../tests/fake-cloudflare.mjs:/app/fake-cloudflare.mjs:ro
+    ports: ["127.0.0.1:8787:8787"]
+
   api:
     build: { context: ../backend }
     depends_on:
       postgres: { condition: service_healthy }
+      fakecf: { condition: service_started }
     environment:
       <<: *dev-env
+      CLOUDFLARE_API_TOKEN: dev-fake-cloudflare-token
+      CLOUDFLARE_API_URL: http://fakecf:8787/client/v4
       PUBLIC_URL: http://localhost:5199
       DATABASE_URL: postgres://tbi:dev-app@postgres:5432/tbi?sslmode=disable
       STALWART_URL: http://stalwart:8080

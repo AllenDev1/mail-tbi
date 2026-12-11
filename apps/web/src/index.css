@@ -244,8 +244,26 @@ input:focus, select:focus, textarea:focus { border-color: var(--blue); box-shado
 .grid .actions { white-space: nowrap; text-align: right; }
 .domains { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
 .domain { border: 1px solid var(--line); border-radius: var(--radius); background: #fff; }
-.domain-head { width: 100%; display: flex; align-items: center; gap: 10px; border: 0; background: none; padding: 14px 16px; text-align: left; }
+.domain-head { display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 0; }
+.domain-toggle { flex: 1; display: flex; align-items: center; gap: 10px; border: 0; background: none; padding: 6px 16px; text-align: left; color: inherit; }
 .domain-body { padding: 0 16px 16px; }
+.domain-body h4 { font-size: 14px; margin: 16px 0 6px; }
+.chip.none { background: var(--sand); color: var(--muted); }
+.cf-status { color: var(--green); display: flex; align-items: center; gap: 6px; margin: 0 0 12px; }
+.add-domain { margin-top: 18px; }
+.mx-panel { margin: 12px 0 0; background: #fff; }
+.mx-panel h4 { margin-top: 0; }
+.mx-panel p { margin: 0 0 10px; }
+.mx-panel .confirm { border-top: 1px solid var(--line); padding-top: 12px; }
+.mx-panel ul { margin: 0; padding-left: 18px; }
+.changes { margin: 4px 0 8px; }
+.changes .value { max-width: 460px; word-break: break-all; }
+.changes .note { color: var(--muted); font-family: var(--sans); margin-top: 2px; }
+.badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; background: var(--sand); }
+.badge.create, .badge.update { background: #e6f2ea; color: var(--green); }
+.badge.delete { background: var(--select); color: var(--blue-dark); }
+.badge.skip { background: var(--warn-bg); color: #b94e12; }
+.badge.failed { background: var(--danger-bg); color: var(--crimson-dark); }
 .dns .value { max-width: 420px; word-break: break-all; }
 .dns .value .icon-btn { width: 24px; height: 24px; vertical-align: middle; }
 .dns .note { color: var(--muted); font-family: var(--sans); margin-top: 4px; }

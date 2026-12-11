@@ -13,12 +13,15 @@
 | `backend/internal/admin` | Admin API (people, groups, domains, system, audit log) and DNS checks |
 | `backend/internal/stalwart` | Stalwart 1.x management client (JMAP `x:` objects) and DNS zone parser |
 | `backend/internal/queue` | PostgreSQL job queue |
+| `backend/internal/cloudflare` | Minimal Cloudflare DNS client (zones, records) |
+| `backend/internal/admin/dnsplan.go` | Works out which DNS records a domain needs, compared with what Cloudflare holds (no network access, unit-tested) |
+| `backend/internal/admin/cfdomains.go` | Set up, switch MX and undo handlers |
 | `packages/jmap` | `@tbi/jmap`: TypeScript API and JMAP client, plus formatting and phishing helpers, shared by web and mobile |
 | `apps/web/src/components` | `Login`, `MailApp` (layout), `MessageList`, `Reader`, `HtmlFrame` (safe HTML rendering), `Compose`, `Admin` |
 | `apps/mobile` | `App.tsx` (navigation and refresh), `src/screens.tsx`, `src/api.ts` (secure token storage), `src/theme.ts` |
 | `deploy/` | Compose files (production and development), Nginx, Postgres init, Stalwart `config.json` |
 | `scripts/` | `dev-up.sh`, `renew-certs.sh`, `backup.sh`, `migrate-mailbox.sh` |
-| `tests/` | `e2e.ts` (24 end-to-end checks), `seed.ts` (demo data) |
+| `tests/` | `e2e.ts` (end-to-end checks, including the DNS flows), `seed.ts` (demo data), `fake-cloudflare.mjs` (in-memory Cloudflare DNS API used by the dev stack) |
 
 ## HTTP API
 
@@ -37,6 +40,11 @@ All routes are under `/api`.
 | `GET` / `POST /api/admin/groups`, `PATCH` / `DELETE /api/admin/groups/{id}` | admin | Group addresses |
 | `GET` / `POST /api/admin/domains` | admin | List or add mail domains |
 | `GET /api/admin/domains/{name}/dns` | admin | Required DNS records and their live status |
+| `GET /api/admin/cloudflare` | admin | Zones visible to the Cloudflare token: `{connected, zones: [{name, status, hosted}], error?}` |
+| `POST /api/admin/domains/{name}/setup` | admin | Host the domain and publish its records in Cloudflare. Returns `{created, changes}`. Never touches MX. |
+| `GET /api/admin/domains/{name}/mx` | admin | MX switch preview: `{current, target, live, currentProvider, warnings, canUndo}` |
+| `POST /api/admin/domains/{name}/mx` | admin | Save the old MX records, point MX here, turn split delivery off |
+| `DELETE /api/admin/domains/{name}/mx` | admin | Undo the last switch |
 | `GET /api/admin/system` | admin | Job queue statistics, active session count, mail host |
 | `GET /api/admin/audit` | admin | Audit log of admin actions |
 
@@ -58,6 +66,8 @@ All routes are under `/api`.
 | `PUBLIC_URL` | | `http://localhost:5173` | Cookies are marked Secure when this starts with `https://` |
 | `SESSION_TTL` | | `720h` | |
 | `ADDR` | | `:8000` | |
+| `CLOUDFLARE_API_TOKEN` | | | Turns on one-click DNS setup. Needs Zone:Read and DNS:Edit on all zones. |
+| `CLOUDFLARE_API_URL` | | Cloudflare's API | Points the API at the fake Cloudflare in dev and tests |
 | `PRIMARY_DOMAIN` | provision | | First domain to create |
 | `STALWART_RECOVERY_ADMIN` | provision | | `user:password`, needed only while provisioning |
 | `BLOB_S3_ENDPOINT`, `BLOB_BUCKET` | provision | | Switches Stalwart's storage to the encrypting gateway. Refused once accounts exist, unless `FORCE_BLOB_STORE=1`. |
@@ -89,6 +99,16 @@ ADMIN_PASSWORD=... npx tsx tests/e2e.ts             # needs scripts/dev-up.sh an
 cd apps/mobile && npx tsc --noEmit
 npm run build:web
 ```
+
+The dev stack runs a fake Cloudflare API (`tests/fake-cloudflare.mjs`) on `127.0.0.1:8787`.
+It is seeded like the real account: Zoho MX and SPF, the Netlify website, and domains
+that are not set up yet. It accepts:
+
+- `GET /__state`: every record;
+- `POST /__reset`: back to the seed;
+- `POST /__zone {"name": "x.test"}`: add an empty zone.
+
+The e2e test resets it and adds a new zone on every run.
 
 Without a local Go install, run the backend tests in Docker:
 `docker run --rm -v "$PWD/backend:/src" -w /src golang:1-alpine go test ./...`

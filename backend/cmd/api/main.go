@@ -14,6 +14,7 @@ import (
 
 	"github.com/AllenDev1/mail-tbi/backend/internal/admin"
 	"github.com/AllenDev1/mail-tbi/backend/internal/auth"
+	"github.com/AllenDev1/mail-tbi/backend/internal/cloudflare"
 	"github.com/AllenDev1/mail-tbi/backend/internal/config"
 	"github.com/AllenDev1/mail-tbi/backend/internal/db"
 	"github.com/AllenDev1/mail-tbi/backend/internal/httpx"
@@ -58,6 +59,10 @@ func run() error {
 	q := queue.New(pool)
 	authSvc := auth.NewService(pool, st, cfg)
 	adminSvc := admin.New(pool, st, authSvc, q, cfg.MailHostname, cfg.ServiceUser)
+	if cfg.CloudflareToken != "" {
+		adminSvc.UseCloudflare(cloudflare.New(cfg.CloudflareURL, cfg.CloudflareToken))
+		slog.Info("cloudflare DNS integration enabled")
+	}
 	proxy, err := jmap.New(st, authSvc)
 	if err != nil {
 		return err

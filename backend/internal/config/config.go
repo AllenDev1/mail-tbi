@@ -16,10 +16,13 @@ type Config struct {
 	MailHostname string
 	// Service account (Admin role) used for administration and for opening
 	// JMAP sessions on behalf of signed-in users. Created by `api provision`.
-	ServiceUser   string
-	ServicePass   string
-	SessionTTL    time.Duration
-	SecureCookies bool
+	ServiceUser string
+	ServicePass string
+	// Optional: enables one-click DNS setup for domains hosted on Cloudflare.
+	CloudflareToken string
+	CloudflareURL   string
+	SessionTTL      time.Duration
+	SecureCookies   bool
 }
 
 // Load reads the API configuration. Provisioning (`api provision`) needs only
@@ -33,6 +36,9 @@ func Load(requireAll bool) (*Config, error) {
 		MailHostname: os.Getenv("MAIL_HOSTNAME"),
 		ServiceUser:  os.Getenv("STALWART_SERVICE_USER"),
 		ServicePass:  os.Getenv("STALWART_SERVICE_SECRET"),
+
+		CloudflareToken: os.Getenv("CLOUDFLARE_API_TOKEN"),
+		CloudflareURL:   os.Getenv("CLOUDFLARE_API_URL"), // tests point this at a fake
 	}
 	ttl, err := time.ParseDuration(env("SESSION_TTL", "720h"))
 	if err != nil {

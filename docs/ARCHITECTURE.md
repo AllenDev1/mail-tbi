@@ -40,13 +40,20 @@ Everything fits in roughly 1.7 GB of RAM at the caps. Idle use is much lower.
 
 ## Multiple domains
 
-A single host, `mail.thebrilliantideas.com`, serves every domain. Each domain is
-added in **Admin → Domains**, which:
+A single host, `mail.thebrilliantideas.com`, serves every domain, so new domains need
+no new certificate or server. **Admin → Domains**:
 
-- creates the domain in Stalwart, which generates DKIM keys (Ed25519 and RSA);
-- shows the exact DNS records to publish and checks them daily: MX, SPF, DKIM and DMARC;
-- **merges** SPF instead of replacing it. Existing senders such as `include:zohomail.com` are kept, and `a:mail.thebrilliantideas.com` is added;
-- detects which provider receives mail today (Zoho, Google or Microsoft), so a domain can be prepared before its MX switch.
+- lists every domain in the Cloudflare account, when a token is set;
+- **Set up** creates the domain in Stalwart, which generates DKIM keys (Ed25519 and RSA), and publishes the needed records through the Cloudflare API. Without Cloudflare, the panel lists the records to copy by hand;
+- **merges** SPF instead of replacing it. Existing senders such as `include:zohomail.com` are kept, and `a:mail.thebrilliantideas.com` is added. DMARC is created only when missing;
+- checks every domain's live DNS daily;
+- detects which provider receives mail today (Zoho, Google or Microsoft);
+- turns on Stalwart's **split delivery** (`allowRelaying`) until the MX moves. Mail from TBI Mail users to addresses that are still only at Zoho is then relayed there instead of bouncing;
+- **Switch mail here** snapshots the old MX records (table `dns_snapshots`), points MX here and turns split delivery off. **Undo** reverses both.
+
+Setup leaves out records this server can't serve yet: CalDAV/CardDAV/JMAP SRV records
+(Nginx doesn't route them), POP3 (port closed), and MTA-STS and `autodiscover` (these need
+an HTTPS certificate per domain).
 
 A person can own addresses on several domains as aliases of one account. For
 example, `priya@thebrilliantideas.com` can also hold `priya@nepaler.com`. They sign

@@ -163,6 +163,34 @@ export interface DnsReport {
   checkedAt: string
 }
 
+/** Zones visible to the server's Cloudflare token. */
+export interface CloudflareZones {
+  connected: boolean
+  zones: { name: string; status: string; hosted: boolean }[]
+  error?: string
+}
+
+/** One DNS record touched (or deliberately left alone) by a setup step. */
+export interface DnsChange {
+  action: 'create' | 'update' | 'delete' | 'keep' | 'skip' | 'failed'
+  kind: string
+  type: string
+  name: string
+  content: string
+  note?: string
+}
+
+/** What switching a domain's MX to this server would do. */
+export interface MxPreview {
+  domain: string
+  current: string[]
+  target: string
+  live: boolean
+  currentProvider: string
+  warnings: string[]
+  canUndo: boolean
+}
+
 export interface AdminDomain {
   name: string
   health?: DnsReport

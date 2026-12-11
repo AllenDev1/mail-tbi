@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"slices"
 	"strings"
@@ -72,6 +73,9 @@ func checkDNS(ctx context.Context, st *stalwart.Client, domainID, domain, mailHo
 		}
 	}
 	wantSPF := mergeSPF(spf, mailHost)
+	if spf == "" {
+		wantSPF = defaultSPF(rep.Provider, mailHost)
+	}
 	sc := Check{Kind: "SPF", Type: "TXT", Name: domain, Expected: wantSPF, Required: true}
 	if spf != "" {
 		sc.Found = []string{spf}
@@ -129,8 +133,16 @@ func checkDNS(ctx context.Context, st *stalwart.Client, domainID, domain, mailHo
 			}
 			rep.Checks = append(rep.Checks, c)
 		default:
-			rep.Checks = append(rep.Checks, Check{Kind: "OTHER", Type: typ, Name: name, Expected: r.Content,
-				Status: "optional", Note: "autodiscovery / reporting; add when convenient"})
+			if _, ok := published(r, domain); !ok {
+				continue // not served by this setup (see published)
+			}
+			found := lookupAny(ctx, typ, name)
+			c := Check{Kind: "OTHER", Type: typ, Name: name, Expected: r.Content, Found: found, Status: "optional",
+				Note: "lets mail apps find their settings, or enables TLS reports"}
+			if len(found) > 0 {
+				c.Status = "ok"
+			}
+			rep.Checks = append(rep.Checks, c)
 		}
 	}
 
@@ -141,6 +153,26 @@ func checkDNS(ctx context.Context, st *stalwart.Client, domainID, domain, mailHo
 		}
 	}
 	return rep, nil
+}
+
+// lookupAny returns what a name publishes for one record type (best effort).
+func lookupAny(ctx context.Context, typ, name string) []string {
+	var out []string
+	switch typ {
+	case "TXT":
+		out, _ = resolver.LookupTXT(ctx, name)
+	case "CNAME":
+		if c, err := resolver.LookupCNAME(ctx, name); err == nil && !strings.EqualFold(strings.TrimSuffix(c, "."), name) {
+			out = []string{strings.TrimSuffix(c, ".")}
+		}
+	case "SRV":
+		if _, srvs, err := resolver.LookupSRV(ctx, "", "", name); err == nil {
+			for _, s := range srvs {
+				out = append(out, fmt.Sprintf("%d %d %d %s", s.Priority, s.Weight, s.Port, strings.TrimSuffix(s.Target, ".")))
+			}
+		}
+	}
+	return out
 }
 
 func providerOf(mx []string) string {

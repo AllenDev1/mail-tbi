@@ -41,7 +41,7 @@ on your plan.
 ### 1. Prepare (no user impact)
 
 1. Deploy the server ([DEPLOYMENT.md](DEPLOYMENT.md)).
-2. Add each domain and publish DKIM, the merged SPF and DMARC `p=none`.
+2. In **Admin → Domains**, click **Set up all**. Every domain gets DKIM, the merged SPF and DMARC `p=none`, and MX is untouched (see [DEPLOYMENT.md](DEPLOYMENT.md#5-add-domains)).
 3. Create every person in **Admin → People** with the same address they have today, including aliases on other domains. Create group addresses such as `info@`. The generated password is shown once. Keep it for step 4.
 4. Run a bulk copy for each mailbox. It is safe to repeat:
 
@@ -56,14 +56,15 @@ on your plan.
 5. Pilot: one or two people use the web and mobile apps on copied mail. While MX still
    points to Zoho, new outside mail keeps arriving in Zoho.
 
-   Mail **between** TBI Mail users is delivered locally. During the pilot, send
-   anything important through Zoho.
+   Mail **between** TBI Mail users is delivered locally. Mail from them to colleagues
+   who aren't in TBI Mail yet is passed on to Zoho (split delivery), so nothing bounces.
 
 ### 2. Cut over (one domain at a time)
 
 1. **A day before:** lower the MX record's TTL to 300 seconds in Cloudflare.
-2. **Switch MX:** replace the three Zoho MX records with a single record:
-   `MX 10 mail.thebrilliantideas.com`.
+2. **Switch MX:** in **Admin → Domains**, open the domain and click **Switch mail here**.
+   Read the warnings, then confirm. Without Cloudflare, replace the Zoho MX records by
+   hand with a single record: `MX 10 mail.thebrilliantideas.com`.
 3. Run `scripts/migrate-mailbox.sh` again for every mailbox. This catch-up copies what arrived in Zoho in the meantime.
 4. Hand out passwords. People sign in at `https://mail.thebrilliantideas.com` or in the
    app and change their password.
@@ -75,7 +76,8 @@ today can switch MX immediately after their DNS check is green.
 
 ### 3. Roll back if needed
 
-Put the Zoho MX records back. Zoho still holds everything up to the switch, and
+Click **Undo switch** in the domain's panel. It puts the saved Zoho MX records back.
+Without Cloudflare, re-create them by hand. Zoho still holds everything up to the switch, and
 anything that arrived in TBI Mail afterwards can be copied back with imapsync, using
 the same script with its source and destination swapped.
 

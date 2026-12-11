@@ -150,6 +150,65 @@ async function main() {
   const nonAdmin = await fetch(BASE + '/api/admin/users', { headers: { Cookie: b.cookie() } })
   check('non-admin is refused the admin API', nonAdmin.status === 403)
 
+  // ---- one-click domain setup through the (fake) Cloudflare API
+  const CF = process.env.FAKE_CF_URL ?? 'http://127.0.0.1:8787'
+  await fetch(CF + '/__reset', { method: 'POST' })
+  type CfRec = { type: string; name: string; content: string; priority?: number; proxied?: boolean; comment?: string | null }
+  const zoneRecs = async (zone: string): Promise<CfRec[]> =>
+    ((await (await fetch(CF + '/__state')).json()).result as { name: string; records: CfRec[] }[]).find((z) => z.name === zone)!.records
+  const SVC = 'Basic ' + Buffer.from(`mailapi@tbi.test:${process.env.STALWART_SERVICE_SECRET ?? 'dev-service-secret-0123456789abcdef'}`).toString('base64')
+  const relaying = async (domain: string) => {
+    const r = await fetch('http://127.0.0.1:8080/jmap/', { method: 'POST', headers: { Authorization: SVC, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ using: ['urn:ietf:params:jmap:core', 'urn:stalwart:jmap'], methodCalls: [['x:Domain/get', { ids: null, properties: ['name', 'allowRelaying'] }, '0']] }) })
+    return ((await r.json()).methodResponses[0][1].list as { name: string; allowRelaying: boolean }[]).find((d) => d.name === domain)?.allowRelaying
+  }
+
+  const FRESH = `fresh-${stamp}.test` // never hosted before: exercises DKIM key generation
+  await fetch(CF + '/__zone', { method: 'POST', body: JSON.stringify({ name: FRESH }) })
+  const cz = await admin.api.cloudflareZones()
+  check('Cloudflare zones listed', cz.connected && cz.zones.length === 6 && !cz.zones.find((z) => z.name === FRESH)?.hosted, cz.zones.map((z) => `${z.name}${z.hosted ? '*' : ''}`).join(', '))
+
+  const px = await admin.api.setupDomain(FRESH)
+  const pxr = await zoneRecs(FRESH)
+  check('setup hosts a new domain', px.created && (await admin.api.domains()).some((d) => d.name === FRESH))
+  check('setup publishes both DKIM keys', pxr.filter((r) => r.name.includes('._domainkey.') && r.content.startsWith('v=DKIM1')).length === 2)
+  check('setup publishes SPF, DMARC p=none, IMAP+SMTP SRV, TLS-RPT, autoconfig',
+    pxr.some((r) => r.content === 'v=spf1 a:mail.tbi.test ~all') && pxr.some((r) => r.name === `_dmarc.${FRESH}` && r.content.includes('p=none')) &&
+    pxr.filter((r) => r.type === 'SRV').length === 2 && pxr.some((r) => r.name === `_smtp._tls.${FRESH}`) &&
+    pxr.some((r) => r.name === `autoconfig.${FRESH}` && r.type === 'CNAME' && r.proxied === false),
+    px.changes.filter((c) => c.action === 'create').length + ' records created')
+  check('records are labelled in Cloudflare', pxr.every((r) => r.comment === 'Managed by TBI Mail'))
+  check('no MX added by setup', !pxr.some((r) => r.type === 'MX'))
+
+  await admin.api.setupDomain('tbi.test')
+  const tr = await zoneRecs('tbi.test')
+  const tbiSpf = tr.filter((r) => r.type === 'TXT' && r.content.replaceAll('"', '').startsWith('v=spf1') && r.name === 'tbi.test')
+  check('SPF merged in place, Zoho and Google kept', tbiSpf.length === 1 && /a:mail\.tbi\.test/.test(tbiSpf[0].content) && /zohomail/.test(tbiSpf[0].content) && /_spf\.google/.test(tbiSpf[0].content), tbiSpf[0]?.content)
+  check('Zoho MX, DKIM and website records untouched',
+    tr.filter((r) => r.type === 'MX').length === 3 && tr.some((r) => r.name === 'zmail._domainkey.tbi.test') &&
+    tr.some((r) => r.name === 'www.tbi.test' && r.type === 'CNAME') && tr.some((r) => r.content === '75.2.60.5'))
+  check('mail host gets its own SPF', tr.some((r) => r.name === 'mail.tbi.test' && r.type === 'TXT' && r.content === 'v=spf1 a -all'))
+  const again = await admin.api.setupDomain('tbi.test')
+  check('running setup again changes nothing', again.changes.every((c) => c.action === 'keep'), again.changes.filter((c) => c.action !== 'keep').map((c) => c.action + ' ' + c.name).join(', '))
+
+  await admin.api.setupDomain('jestha.test')
+  check('domain still on Zoho relays unknown addresses (split delivery)', (await relaying('jestha.test')) === true)
+  const pv = await admin.api.mxPreview('jestha.test')
+  check('MX preview warns when no one has an address yet', pv.warnings.some((w) => w.includes('No mailbox')) && pv.currentProvider === 'Zoho' && !pv.live, pv.warnings.length + ' warning(s)')
+  await admin.api.switchMx('jestha.test')
+  const jmx = (await zoneRecs('jestha.test')).filter((r) => r.type === 'MX')
+  check('switch points MX only here', jmx.length === 1 && jmx[0].content === 'mail.tbi.test' && jmx[0].priority === 10)
+  check('switch turns split delivery off', (await relaying('jestha.test')) === false)
+  check('switch can be undone', (await admin.api.mxPreview('jestha.test')).canUndo)
+  await admin.api.undoMx('jestha.test')
+  const umx = (await zoneRecs('jestha.test')).filter((r) => r.type === 'MX').map((r) => `${r.priority} ${r.content}`).sort()
+  check('undo restores the original MX records', umx.join(',') === '10 mx.zoho.com,20 mx2.zoho.com,50 mx3.zoho.com', umx.join(', '))
+  check('undo turns split delivery back on', (await relaying('jestha.test')) === true)
+  const audit2 = await admin.api.audit()
+  check('DNS changes are audited', ['domain.setup', 'domain.mx.switch', 'domain.mx.undo'].every((a) => audit2.some((e) => e.action === a)))
+  const nonAdminDns = await fetch(BASE + '/api/admin/cloudflare', { headers: { Cookie: b.cookie() } })
+  check('non-admin cannot use DNS setup', nonAdminDns.status === 403)
+
   // cleanup
   for (const u of (await admin.api.users()).filter((u) => u.email.includes(stamp))) await admin.api.deleteUser(u.id)
   for (const g of (await admin.api.groups()).filter((g) => g.email.includes(stamp))) await admin.api.deleteGroup(g.id)
