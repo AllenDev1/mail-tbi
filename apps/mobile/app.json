@@ -16,14 +16,11 @@
     "android": {
       "package": "com.thebrilliantideas.mail",
       "adaptiveIcon": {
-        "backgroundColor": "#FBF9F5",
-        "foregroundImage": "./assets/brand-icon.png"
+        "backgroundColor": "#C9354E",
+        "foregroundImage": "./assets/brand-adaptive.png"
       },
       "allowBackup": false,
       "predictiveBackGestureEnabled": false
-    },
-    "web": {
-      "favicon": "./assets/favicon.png"
     },
     "plugins": [
       "expo-secure-store"

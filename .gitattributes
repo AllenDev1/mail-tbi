@@ -1,2 +1,11 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Scripts run on Linux servers and inside containers: always LF.
+*.sh text eol=lf
+*.template text eol=lf
+# Never touch binary assets.
+*.png binary
+*.ico binary
+*.webp binary
+*.jpg binary
