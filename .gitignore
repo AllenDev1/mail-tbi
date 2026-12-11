@@ -1,0 +1,26 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.env
+deploy/.env
+*.local
+.DS_Store
+coverage/
+
+# Expo
+.expo/
+apps/mobile/ios/
+apps/mobile/android/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Go
+backend/api
+
+# Any env file except the templates
+.env.*
+!.env.example
+!.env.*.example

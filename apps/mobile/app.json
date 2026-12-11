@@ -1,0 +1,35 @@
+{
+  "expo": {
+    "name": "TBI Mail",
+    "slug": "tbi-mail",
+    "scheme": "tbimail",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/brand-icon.png",
+    "userInterfaceStyle": "light",
+    "primaryColor": "#c9354e",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.thebrilliantideas.mail",
+      "config": { "usesNonExemptEncryption": false }
+    },
+    "android": {
+      "package": "com.thebrilliantideas.mail",
+      "adaptiveIcon": {
+        "backgroundColor": "#FBF9F5",
+        "foregroundImage": "./assets/brand-icon.png"
+      },
+      "allowBackup": false,
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-secure-store"
+    ],
+    "extra": {
+      "apiUrl": "https://mail.thebrilliantideas.com"
+    }
+  }
+}

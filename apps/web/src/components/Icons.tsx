@@ -1,0 +1,44 @@
+// Inline stroke icons (no icon font, no third-party requests).
+import type { SVGProps } from 'react'
+
+const paths: Record<string, string> = {
+  inbox: 'M3 13h5l2 3h4l2-3h5M5 5h14l2 8v6H3v-6z',
+  star: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z',
+  send: 'M4 12l16-8-6 16-2-7z',
+  draft: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4',
+  archive: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4',
+  trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
+  spam: 'M12 3l9 16H3zM12 10v4M12 17v.5',
+  folder: 'M3 6h6l2 2h10v11H3z',
+  pencil: 'M4 20h4L19 9l-4-4L4 16z',
+  search: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L21 21',
+  refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
+  back: 'M15 5l-7 7 7 7',
+  reply: 'M10 8L4 13l6 5M4 13h11a5 5 0 0 1 5 5',
+  forward: 'M14 8l6 5-6 5M20 13H9a5 5 0 0 0-5 5',
+  mailOpen: 'M3 10l9-6 9 6v10H3zM3 10l9 6 9-6',
+  mail: 'M3 6h18v12H3zM3 6l9 7 9-7',
+  close: 'M6 6l12 12M18 6L6 18',
+  clip: 'M20 11l-8 8a5 5 0 0 1-7-7l8-8a3.5 3.5 0 0 1 5 5l-8 8a2 2 0 0 1-3-3l7-7',
+  shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
+  users: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 7.5M18 14a6 6 0 0 1 4 7',
+  globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18',
+  settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
+  logout: 'M15 4h4v16h-4M10 16l4-4-4-4M14 12H3',
+  chevronL: 'M15 6l-6 6 6 6',
+  chevronR: 'M9 6l6 6-6 6',
+  check: 'M5 12l5 5 9-10',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  group: 'M4 6h16M4 12h16M4 18h10',
+}
+
+export type IconName = keyof typeof paths
+
+export function Icon({ name, size = 18, ...rest }: { name: IconName; size?: number } & SVGProps<SVGSVGElement>) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...rest}>
+      <path d={paths[name]} />
+    </svg>
+  )
+}

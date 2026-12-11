@@ -1,0 +1,100 @@
+# Architecture
+
+```
+ Browser / iOS / Android
+          │ HTTPS (cookie on web, bearer token on mobile)
+          ▼
+ ┌──────────────── one small VPS ────────────────────────────────────────┐
+ │ Nginx :443 ── /            static web app                             │
+ │          └─── /api/*  ──▶  API (Go) ── /api/jmap/* ──▶ Stalwart :8080   │
+ │                             │  sign-in, admin, DNS checks, job queue  │
+ │                             ▼                                         │
+ │                          PostgreSQL ◀── Stalwart (accounts, metadata, │
+ │                          (2 databases)    search index, settings)     │
+ │                                                                       │
+ │ Stalwart :25 :465 :587 :993 :4190  (SMTP, IMAP, Sieve, all domains)   │
+ │    │ message bodies and attachments (S3 API)                          │
+ │    ▼                                                                  │
+ │ blobcrypt (rclone) ── encrypts with company-held key ───────────────────▶ Cloudflare R2
+ └───────────────────────────────────────────────────────────────────────┘
+```
+
+## Components
+
+| Component | Role | Memory cap |
+|---|---|---|
+| **Stalwart 1.x** | Mail engine: SMTP in and out, IMAP, JMAP, spam filter, DKIM signing, multiple domains | 768 MB |
+| **PostgreSQL 17** | Stalwart's store (settings, accounts, mailbox metadata, full-text index) plus the app database (sessions, jobs, audit log) | 512 MB |
+| **blobcrypt** | `rclone serve s3` in front of an rclone `crypt` remote. Stalwart writes ordinary S3 objects, and rclone encrypts the content and file names before upload to R2. It keeps a local read cache for recent mail. | 256 MB |
+| **API (Go)** | Sign-in, sessions, the JMAP proxy, the admin API, DNS health checks and a background job queue | 128 MB |
+| **Nginx** | TLS, static web app, security headers, reverse proxy | 64 MB |
+
+Everything fits in roughly 1.7 GB of RAM at the caps. Idle use is much lower.
+
+## Decisions
+
+- **Backend: Go** (not Fastify). It is one static binary in a distroless image, uses about 15 MB of RAM, and has few dependencies to patch.
+- **Job queue: PostgreSQL** (not BullMQ). Jobs use `FOR UPDATE SKIP LOCKED` with `LISTEN/NOTIFY`, which avoids running Redis. Jobs are deduplicated, retried with exponential backoff, recovered after a crash and pruned after 14 days. Recurring jobs are the session cleanup (hourly) and the DNS health check (daily).
+- **Mail protocol: JMAP.** Web and mobile share one TypeScript client (`packages/jmap`). The API proxies JMAP to Stalwart and authenticates as the signed-in user through a hidden service account (`user%service` impersonation). User passwords are checked once at sign-in and are never stored by the API.
+- **Stalwart 1.x keeps its settings in the database.** `deploy/stalwart/config.json` only says where Postgres is. Domains, accounts, the blob store, the TLS certificate and spam settings are written idempotently through Stalwart's management API by `api provision` and by the admin panel.
+
+## Multiple domains
+
+A single host, `mail.thebrilliantideas.com`, serves every domain. Each domain is
+added in **Admin → Domains**, which:
+
+- creates the domain in Stalwart, which generates DKIM keys (Ed25519 and RSA);
+- shows the exact DNS records to publish and checks them daily: MX, SPF, DKIM and DMARC;
+- **merges** SPF instead of replacing it. Existing senders such as `include:zohomail.com` are kept, and `a:mail.thebrilliantideas.com` is added;
+- detects which provider receives mail today (Zoho, Google or Microsoft), so a domain can be prepared before its MX switch.
+
+A person can own addresses on several domains as aliases of one account. For
+example, `priya@thebrilliantideas.com` can also hold `priya@nepaler.com`. They sign
+in with either address and choose the From address when composing. Group addresses
+such as `info@nepaler.com` deliver to several people.
+
+## Security
+
+- **Sessions:** random 256-bit tokens, stored only as SHA-256 hashes.
+  - The web app uses an HttpOnly, Secure, SameSite=Strict cookie. Every write must also carry the `X-TBI-Request` header (CSRF protection).
+  - Mobile apps keep a bearer token in the iOS Keychain or Android Keystore.
+  - Each session is checked against the directory every 5 minutes. Removing a person, changing their password or changing their role ends their sessions.
+- **Brute force:** at most 30 sign-in attempts per IP address and 8 per address every 15 minutes.
+- **Service account:** hidden from the admin panel, cannot be edited there, cannot be used to sign in to the app, and its password is accepted only from private IP ranges.
+- **Reading mail:**
+  - HTML mail is sanitized with DOMPurify and rendered in a sandboxed iframe without scripts.
+  - Remote images and tracking pixels are blocked until the reader allows them.
+  - The mobile app shows text only.
+- **Phishing warnings:**
+  - an **External** label on every outside sender;
+  - a red banner when a message fails SPF, DKIM or DMARC, or when an outside sender uses the company's name (for example "The Brilliant Ideas IT" sending from Gmail);
+  - an amber banner when the spam filter flagged the message.
+- **Spam filter:** Stalwart's built-in filter (DNSBLs, SPF/DKIM/DMARC/ARC checks, Bayes, phishing rules, URL checks), on by default. "Report spam" and "Not spam" train it.
+
+## Privacy and where data lives
+
+| Data | Location | Protection |
+|---|---|---|
+| Message bodies and attachments | Cloudflare R2 | Encrypted before upload (XSalsa20-Poly1305 with company-held keys). Cloudflare stores only ciphertext and encrypted names. |
+| Mailbox metadata, full-text index, accounts | Postgres on the VPS | **Use full-disk encryption on the server.** |
+| Local cache of recent messages | VPS disk (`blobcache` volume) | Full-disk encryption |
+| Database backups | R2 | Encrypted with the same key (`scripts/backup.sh`) |
+
+No confidential internal mail is sent to outside services:
+
+- The AI spam module (`SpamAi`) is **disabled** by `api provision`.
+- Mail between employees never leaves the server.
+- There are no external fonts, analytics or CDNs. The web app's CSP allows only the mail host itself.
+
+Two built-in Stalwart features contact the internet without sending message content:
+
+- **Spam rules updates:** Stalwart downloads its spam rules from GitHub.
+- **URL shortener checks:** for incoming *external* mail, the spam filter follows up to 10 redirects of shortened links (`maxRedirectUrls`) to check where they lead.
+
+Both are normal for a spam filter. To disable either, change it in Stalwart's admin (Spam filter settings), at the cost of weaker detection.
+
+## Known limits and next phases
+
+- Push notifications on mobile are not built yet. The app refreshes every 60 seconds while open and when it returns to the foreground.
+- Attachments can be read and sent on the web. Mobile lists them and sends them to the web app.
+- Calendar and contacts: Stalwart already supports CalDAV and CardDAV, but there is no UI for them yet.

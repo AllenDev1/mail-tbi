@@ -1,0 +1,140 @@
+import { useEffect, useRef, useState } from 'react'
+import { parseAddressList, type Identity, type Me } from '@tbi/jmap'
+import { errorText, mail } from '../lib'
+import { Icon } from './Icons'
+
+export interface ComposeInit {
+  to?: string
+  cc?: string
+  subject?: string
+  text?: string
+  from?: string
+  inReplyTo?: string[] | null
+  references?: string[] | null
+  attachments?: { blobId: string; type: string; name: string; size: number }[]
+}
+
+const MAX_ATTACHMENTS_MB = 25
+
+export function Compose({ init, me, onClose, onSent }: { init: ComposeInit; me: Me; onClose: () => void; onSent: () => void }) {
+  const [identities, setIdentities] = useState<Identity[]>([])
+  const [from, setFrom] = useState(init.from ?? me.login)
+  const [to, setTo] = useState(init.to ?? '')
+  const [cc, setCc] = useState(init.cc ?? '')
+  const [bcc, setBcc] = useState('')
+  const [showCc, setShowCc] = useState(!!init.cc)
+  const [subject, setSubject] = useState(init.subject ?? '')
+  const [text, setText] = useState(init.text ?? '')
+  const [attachments, setAttachments] = useState(init.attachments ?? [])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [minimized, setMinimized] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const bodyRef = useRef<HTMLTextAreaElement>(null)
+
+  // Every address I own can send: identities from the server plus aliases on other
+  // company domains (an identity is created for an alias on first use).
+  const fromOptions = [...new Set([...identities.map((i) => i.email.toLowerCase()), ...me.addresses])]
+
+  useEffect(() => {
+    mail.identities().then((ids) => {
+      setIdentities(ids)
+      const sig = ids[0]?.textSignature
+      if (sig && !init.text) setText(`\n\n-- \n${sig}`)
+    }).catch(() => {})
+    if (init.to) {
+      bodyRef.current?.focus()
+      bodyRef.current?.setSelectionRange(0, 0)
+    }
+  }, [init.text, init.to])
+
+  async function addFiles(files: FileList | null) {
+    if (!files) return
+    setError('')
+    const total = attachments.reduce((n, a) => n + a.size, 0) + Array.from(files).reduce((n, f) => n + f.size, 0)
+    if (total > MAX_ATTACHMENTS_MB * 1024 * 1024) {
+      setError(`Attachments are limited to ${MAX_ATTACHMENTS_MB} MB per message.`)
+      return
+    }
+    for (const f of Array.from(files)) {
+      try {
+        const r = await mail.upload(f, f.type)
+        setAttachments((a) => [...a, { blobId: r.blobId, type: f.type || 'application/octet-stream', name: f.name, size: f.size }])
+      } catch (e) {
+        setError(`Could not attach ${f.name}: ${errorText(e)}`)
+      }
+    }
+  }
+
+  async function send() {
+    const t = parseAddressList(to), c = parseAddressList(cc), b = parseAddressList(bcc)
+    const invalid = [...t.invalid, ...c.invalid, ...b.invalid]
+    if (invalid.length) return setError(`Check these addresses: ${invalid.join(', ')}`)
+    if (!t.valid.length && !c.valid.length && !b.valid.length) return setError('Add at least one recipient.')
+    if (!subject.trim() && !confirm('Send without a subject?')) return
+    setBusy(true)
+    setError('')
+    try {
+      const identity = identities.find((i) => i.email.toLowerCase() === from.toLowerCase())
+      await mail.send({
+        from: { name: identity?.name || me.displayName || null, email: from },
+        to: t.valid, cc: c.valid, bcc: b.valid, subject, text,
+        inReplyTo: init.inReplyTo, references: init.references, attachments,
+      })
+      onSent()
+      onClose()
+    } catch (e) {
+      setError(errorText(e))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className={`compose ${minimized ? 'min' : ''}`} role="dialog" aria-label="New message"
+      onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send() }}>
+      <header onClick={() => setMinimized(!minimized)}>
+        <b>{subject || 'New message'}</b>
+        <button className="icon-btn light" title="Close" onClick={(e) => { e.stopPropagation(); onClose() }}><Icon name="close" /></button>
+      </header>
+      {!minimized && (
+        <>
+          <div className="fields">
+            {fromOptions.length > 1 && (
+              <label>From
+                <select value={from} onChange={(e) => setFrom(e.target.value)}>
+                  {fromOptions.map((a) => <option key={a} value={a}>{a}</option>)}
+                </select>
+              </label>
+            )}
+            <label>To
+              <input value={to} onChange={(e) => setTo(e.target.value)} autoFocus={!init.to} />
+              {!showCc && <button className="link" onClick={() => setShowCc(true)}>Cc Bcc</button>}
+            </label>
+            {showCc && <label>Cc<input value={cc} onChange={(e) => setCc(e.target.value)} /></label>}
+            {showCc && <label>Bcc<input value={bcc} onChange={(e) => setBcc(e.target.value)} /></label>}
+            <label>Subject<input value={subject} onChange={(e) => setSubject(e.target.value)} /></label>
+          </div>
+          <textarea ref={bodyRef} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message" />
+          {attachments.length > 0 && (
+            <ul className="attachments">
+              {attachments.map((a) => (
+                <li key={a.blobId}>
+                  <Icon name="clip" size={15} /> {a.name}
+                  <button className="icon-btn" title="Remove" onClick={() => setAttachments(attachments.filter((x) => x !== a))}><Icon name="close" size={14} /></button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {error && <p className="error pad">{error}</p>}
+          <footer>
+            <button className="btn primary" disabled={busy} onClick={send}>{busy ? 'Sending…' : 'Send'}</button>
+            <button className="icon-btn" title="Attach files" onClick={() => fileRef.current?.click()}><Icon name="clip" /></button>
+            <input ref={fileRef} type="file" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
+            <span className="spacer" />
+            <span className="muted small">Ctrl+Enter to send</span>
+          </footer>
+        </>
+      )}
+    </div>
+  )
+}

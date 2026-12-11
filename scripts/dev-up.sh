@@ -1,0 +1,23 @@
+#!/bin/sh
+# Start (or reset with --reset) the local development stack and provision it.
+# Creates deploy/.env.dev with throwaway encryption keys on first run.
+set -eu
+cd "$(dirname "$0")/../deploy"
+compose="docker compose -f docker-compose.dev.yml --env-file .env.dev"
+
+if [ ! -f .env.dev ]; then
+  p=$(docker run --rm rclone/rclone obscure dev-crypt-password)
+  s=$(docker run --rm rclone/rclone obscure dev-crypt-salt)
+  printf 'DEV_CRYPT_PASSWORD_OBSCURED=%s\nDEV_CRYPT_SALT_OBSCURED=%s\n' "$p" "$s" > .env.dev
+fi
+[ "${1:-}" = "--reset" ] && $compose down -v
+
+$compose up -d --build postgres blobcrypt stalwart
+echo "waiting for Stalwart..."
+until curl -sf -o /dev/null -u admin:devadmin-secret http://127.0.0.1:8080/jmap/session; do sleep 1; done
+
+$compose run --rm --build api provision --admin boss@tbi.test
+$compose restart stalwart          # applies the blob-store change
+until curl -sf -o /dev/null -u admin:devadmin-secret http://127.0.0.1:8080/jmap/session; do sleep 1; done
+$compose up -d api
+echo "API on http://localhost:8000 — now run: npm run dev:web (http://localhost:5199)"

@@ -1,0 +1,87 @@
+# Local development / integration stack: Postgres + Stalwart + encrypting blob
+# gateway + API. Identical to production except: no TLS, no Nginx, and the
+# gateway encrypts into a local folder instead of Cloudflare R2.
+#
+#   scripts/dev-up.sh            # creates deploy/.env.dev, starts and provisions everything
+#   npm run dev:web              # http://localhost:5199  (sign in as boss@tbi.test)
+
+name: tbi-mail-dev
+
+x-dev-env: &dev-env
+  MAIL_HOSTNAME: mail.tbi.test
+  PRIMARY_DOMAIN: tbi.test
+  STALWART_RECOVERY_ADMIN: admin:devadmin-secret
+  STALWART_SERVICE_USER: mailapi@tbi.test
+  STALWART_SERVICE_SECRET: dev-service-secret-0123456789abcdef
+  BLOB_S3_ENDPOINT: http://blobcrypt:8333
+  BLOB_S3_ACCESS_KEY: devblobkey
+  BLOB_S3_SECRET_KEY: devblobsecret0123456789
+  BLOB_BUCKET: mail
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: dev-postgres
+      STALWART_DB_PASSWORD: dev-stalwart
+      APP_DB_PASSWORD: dev-app
+    volumes:
+      - ./postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      retries: 20
+
+  blobcrypt:
+    image: rclone/rclone:latest
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        rclone mkdir vault:mail &&
+        exec rclone serve s3 vault: --addr :8333
+        --auth-key "$${BLOB_S3_ACCESS_KEY},$${BLOB_S3_SECRET_KEY}"
+        --vfs-cache-mode full --vfs-cache-max-size 256M
+    environment:
+      BLOB_S3_ACCESS_KEY: devblobkey
+      BLOB_S3_SECRET_KEY: devblobsecret0123456789
+      RCLONE_CONFIG_DISK_TYPE: local
+      RCLONE_CONFIG_VAULT_TYPE: crypt
+      RCLONE_CONFIG_VAULT_REMOTE: disk:/encrypted
+      RCLONE_CONFIG_VAULT_FILENAME_ENCRYPTION: standard
+      RCLONE_CONFIG_VAULT_PASSWORD: ${DEV_CRYPT_PASSWORD_OBSCURED:?run scripts/dev-up.sh}
+      RCLONE_CONFIG_VAULT_PASSWORD2: ${DEV_CRYPT_SALT_OBSCURED:?run scripts/dev-up.sh}
+    volumes:
+      - devvault:/encrypted
+
+  stalwart:
+    image: stalwartlabs/stalwart:${STALWART_VERSION:-v1}
+    hostname: mail.tbi.test
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      STALWART_DB_PASSWORD: dev-stalwart
+      STALWART_RECOVERY_ADMIN: admin:devadmin-secret
+      STALWART_HOSTNAME: mail.tbi.test
+      BLOB_S3_ACCESS_KEY: devblobkey
+      BLOB_S3_SECRET_KEY: devblobsecret0123456789
+    volumes:
+      - ./stalwart/config.json:/etc/stalwart/config.json:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:2525:25"
+      - "127.0.0.1:1587:587"
+
+  api:
+    build: { context: ../backend }
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      <<: *dev-env
+      PUBLIC_URL: http://localhost:5199
+      DATABASE_URL: postgres://tbi:dev-app@postgres:5432/tbi?sslmode=disable
+      STALWART_URL: http://stalwart:8080
+    ports: ["127.0.0.1:8000:8000"]
+
+volumes:
+  devvault:

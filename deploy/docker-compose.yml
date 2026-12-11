@@ -1,0 +1,165 @@
+# TBI Mail — production stack for a single small VPS (target: 2 vCPU / 2–4 GB RAM).
+#
+#   cp .env.example .env   # fill in every value
+#   First install: follow docs/DEPLOYMENT.md (certificate -> provision -> start).
+#
+# Public ports: 25/465/587/993/4190 go straight to Stalwart, 80/443 to Nginx.
+# Stalwart's HTTP admin (8080) is bound to localhost only: reach it over an SSH tunnel.
+
+name: tbi-mail
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?}
+      STALWART_DB_PASSWORD: ${STALWART_DB_PASSWORD:?}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
+    # Tuned for a tiny box; raise shared_buffers to ~25% of RAM on bigger servers.
+    command: >
+      postgres
+      -c shared_buffers=128MB
+      -c effective_cache_size=512MB
+      -c work_mem=4MB
+      -c maintenance_work_mem=64MB
+      -c max_connections=40
+      -c wal_compression=on
+      -c checkpoint_completion_target=0.9
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 512m
+
+  # Encrypting S3 gateway: Stalwart writes plain S3 here; rclone encrypts every
+  # object (XSalsa20-Poly1305, keys from .env) before it leaves the server for R2.
+  blobcrypt:
+    image: rclone/rclone:latest
+    restart: unless-stopped
+    logging: *logging
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        rclone mkdir r2crypt:${BLOB_BUCKET:-mail} &&
+        exec rclone serve s3 r2crypt:
+        --addr :8333
+        --auth-key "$${BLOB_S3_ACCESS_KEY},$${BLOB_S3_SECRET_KEY}"
+        --vfs-cache-mode full
+        --vfs-cache-max-size ${BLOB_CACHE_SIZE:-2G}
+        --vfs-cache-max-age 168h
+    environment:
+      BLOB_S3_ACCESS_KEY: ${BLOB_S3_ACCESS_KEY:?}
+      BLOB_S3_SECRET_KEY: ${BLOB_S3_SECRET_KEY:?}
+      RCLONE_CONFIG_R2_TYPE: s3
+      RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+      RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:?}
+      RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:?}
+      RCLONE_CONFIG_R2_ENDPOINT: https://${R2_ACCOUNT_ID:?}.r2.cloudflarestorage.com
+      RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
+      RCLONE_CONFIG_R2CRYPT_TYPE: crypt
+      RCLONE_CONFIG_R2CRYPT_REMOTE: r2:${R2_BUCKET:?}/mail
+      RCLONE_CONFIG_R2CRYPT_FILENAME_ENCRYPTION: standard
+      # Both values must be produced by `rclone obscure` — see docs/DEPLOYMENT.md.
+      RCLONE_CONFIG_R2CRYPT_PASSWORD: ${BLOB_CRYPT_PASSWORD_OBSCURED:?}
+      RCLONE_CONFIG_R2CRYPT_PASSWORD2: ${BLOB_CRYPT_SALT_OBSCURED:?}
+    volumes:
+      - blobcache:/root/.cache/rclone
+    mem_limit: 256m
+
+  stalwart:
+    image: stalwartlabs/stalwart:${STALWART_VERSION:-v1}
+    restart: unless-stopped
+    logging: *logging
+    hostname: ${MAIL_HOSTNAME:?}
+    depends_on:
+      postgres: { condition: service_healthy }
+      blobcrypt: { condition: service_started }
+    environment:
+      STALWART_HOSTNAME: ${MAIL_HOSTNAME:?}
+      STALWART_DB_PASSWORD: ${STALWART_DB_PASSWORD:?}
+      # Break-glass admin. Set it only for the first provisioning (and emergencies),
+      # then empty it in .env and `docker compose up -d stalwart`.
+      STALWART_RECOVERY_ADMIN: ${STALWART_RECOVERY_ADMIN:-}
+      # Referenced by the blob-store settings that `api provision` writes.
+      BLOB_S3_ACCESS_KEY: ${BLOB_S3_ACCESS_KEY:?}
+      BLOB_S3_SECRET_KEY: ${BLOB_S3_SECRET_KEY:?}
+    ports:
+      - "25:25"
+      - "465:465"
+      - "587:587"
+      - "993:993"
+      - "4190:4190"
+      - "127.0.0.1:8080:8080" # web admin: ssh -L 8080:localhost:8080 server
+    volumes:
+      # Stalwart 1.x keeps only the database location in a file; every other
+      # setting lives in Postgres and is written by `api provision`.
+      - ./stalwart/config.json:/etc/stalwart/config.json:ro
+      - stalwart:/var/lib/stalwart
+      - certs:/etc/letsencrypt:ro
+    mem_limit: 768m
+
+  api:
+    build: { context: ../backend }
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      postgres: { condition: service_healthy }
+      stalwart: { condition: service_started }
+    environment:
+      PUBLIC_URL: https://${MAIL_HOSTNAME}
+      DATABASE_URL: postgres://tbi:${APP_DB_PASSWORD}@postgres:5432/tbi?sslmode=disable
+      STALWART_URL: http://stalwart:8080
+      MAIL_HOSTNAME: ${MAIL_HOSTNAME}
+      PRIMARY_DOMAIN: ${PRIMARY_DOMAIN:?}
+      STALWART_SERVICE_USER: ${STALWART_SERVICE_USER:?}
+      STALWART_SERVICE_SECRET: ${STALWART_SERVICE_SECRET:?}
+      SESSION_TTL: ${SESSION_TTL:-720h}
+      # Used only by `docker compose run --rm api provision`:
+      STALWART_RECOVERY_ADMIN: ${STALWART_RECOVERY_ADMIN:-}
+      BLOB_S3_ENDPOINT: http://blobcrypt:8333
+      BLOB_BUCKET: ${BLOB_BUCKET:-mail}
+      TLS_CERT_FILE: /etc/letsencrypt/live/mail/fullchain.pem
+    mem_limit: 128m
+
+  nginx:
+    build:
+      context: ..
+      dockerfile: deploy/nginx/Dockerfile
+    restart: unless-stopped
+    logging: *logging
+    depends_on: [api, stalwart]
+    environment:
+      MAIL_HOSTNAME: ${MAIL_HOSTNAME:?}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - certs:/etc/letsencrypt:ro
+      - acme:/var/www/acme
+    mem_limit: 64m
+
+  # One-shot: `docker compose run --rm certbot certonly ...` (see scripts/renew-certs.sh)
+  certbot:
+    image: certbot/certbot:latest
+    profiles: ["tools"]
+    volumes:
+      - certs:/etc/letsencrypt
+      - acme:/var/www/acme
+
+volumes:
+  pgdata:
+  stalwart:
+  blobcache:
+  certs:
+  acme:
