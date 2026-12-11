@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { parseAddressList, type Identity, type Me } from '@tbi/jmap'
+import { parseAddressList, type Identity, type Me, type SendResult } from '@tbi/jmap'
 import { errorText, mail } from '../lib'
 import { Icon } from './Icons'
 
@@ -16,7 +16,7 @@ export interface ComposeInit {
 
 const MAX_ATTACHMENTS_MB = 25
 
-export function Compose({ init, me, onClose, onSent }: { init: ComposeInit; me: Me; onClose: () => void; onSent: () => void }) {
+export function Compose({ init, me, onClose, onSent }: { init: ComposeInit; me: Me; onClose: () => void; onSent: (r: SendResult) => void }) {
   const [identities, setIdentities] = useState<Identity[]>([])
   const [from, setFrom] = useState(init.from ?? me.login)
   const [to, setTo] = useState(init.to ?? '')
@@ -76,12 +76,12 @@ export function Compose({ init, me, onClose, onSent }: { init: ComposeInit; me: 
     setError('')
     try {
       const identity = identities.find((i) => i.email.toLowerCase() === from.toLowerCase())
-      await mail.send({
+      const result = await mail.send({
         from: { name: identity?.name || me.displayName || null, email: from },
         to: t.valid, cc: c.valid, bcc: b.valid, subject, text,
         inReplyTo: init.inReplyTo, references: init.references, attachments,
       })
-      onSent()
+      onSent(result)
       onClose()
     } catch (e) {
       setError(errorText(e))

@@ -13,12 +13,24 @@ server {
 
     location /.well-known/acme-challenge/ { root /var/www/acme; }
 
-    # autoconfig.<any-domain> / autodiscover.<any-domain> (Thunderbird, Outlook, iOS)
-    location ~ ^/(mail/config-v1\.1\.xml|\.well-known/autoconfig/|autodiscover/autodiscover\.xml) {
-        proxy_pass http://stalwart:8080;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+    # autoconfig.<any-domain> / autodiscover.<any-domain> (Thunderbird, Outlook, iOS).
+    # Exact paths, each forwarded to the same fixed path: nothing else on
+    # Stalwart's HTTP port can be reached through here, whatever the URI.
+    location = /mail/config-v1.1.xml {
+        limit_except GET { deny all; }
+        proxy_pass http://stalwart:8080/mail/config-v1.1.xml;
+        include /etc/nginx/snippets/autoconfig-proxy.conf;
+    }
+    location = /.well-known/autoconfig/mail/config-v1.1.xml {
+        limit_except GET { deny all; }
+        proxy_pass http://stalwart:8080/.well-known/autoconfig/mail/config-v1.1.xml;
+        include /etc/nginx/snippets/autoconfig-proxy.conf;
+    }
+    location = /autodiscover/autodiscover.xml {
+        limit_except POST { deny all; }
+        client_max_body_size 16k;
+        proxy_pass http://stalwart:8080/autodiscover/autodiscover.xml;
+        include /etc/nginx/snippets/autoconfig-proxy.conf;
     }
 
     location / { return 301 https://${MAIL_HOSTNAME}$request_uri; }
@@ -64,13 +76,10 @@ server {
         proxy_read_timeout 120s;
     }
 
-    # JMAP discovery for third-party clients goes to Stalwart directly.
-    location = /.well-known/jmap {
-        proxy_pass http://stalwart:8080;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto https;
-    }
+    # Stalwart's own HTTP endpoints (/.well-known/jmap, /jmap, /api) are NOT
+    # exposed: they accept passwords, and requests arriving through this proxy
+    # come from a private IP, which would bypass the API's rate limits.
+    # Mail apps use IMAP/SMTP; the web and mobile apps go through /api/.
 
     location /assets/ {
         include /etc/nginx/snippets/security-headers.conf;

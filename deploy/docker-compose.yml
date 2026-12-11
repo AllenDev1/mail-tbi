@@ -12,6 +12,15 @@ x-logging: &logging
   driver: json-file
   options: { max-size: "10m", max-file: "3" }
 
+# Settings the API and the provisioning tool share.
+x-api-env: &api-env
+  STALWART_URL: http://stalwart:8080
+  MAIL_HOSTNAME: ${MAIL_HOSTNAME:?}
+  PRIMARY_DOMAIN: ${PRIMARY_DOMAIN:?}
+  STALWART_SERVICE_USER: ${STALWART_SERVICE_USER:?}
+  STALWART_SERVICE_SECRET: ${STALWART_SERVICE_SECRET:?}
+  API_SOURCE_IP: ${API_SOURCE_IP:-10.250.0.10}
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -91,7 +100,7 @@ services:
       # Break-glass admin. Set it only for the first provisioning (and emergencies),
       # then empty it in .env and `docker compose up -d stalwart`.
       STALWART_RECOVERY_ADMIN: ${STALWART_RECOVERY_ADMIN:-}
-      # Referenced by the blob-store settings that `api provision` writes.
+      # Referenced by the blob-store settings that `provision` writes.
       BLOB_S3_ACCESS_KEY: ${BLOB_S3_ACCESS_KEY:?}
       BLOB_S3_SECRET_KEY: ${BLOB_S3_SECRET_KEY:?}
     ports:
@@ -103,7 +112,7 @@ services:
       - "127.0.0.1:8080:8080" # web admin: ssh -L 8080:localhost:8080 server
     volumes:
       # Stalwart 1.x keeps only the database location in a file; every other
-      # setting lives in Postgres and is written by `api provision`.
+      # setting lives in Postgres and is written by `provision`.
       - ./stalwart/config.json:/etc/stalwart/config.json:ro
       - stalwart:/var/lib/stalwart
       - certs:/etc/letsencrypt:ro
@@ -116,22 +125,37 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       stalwart: { condition: service_started }
+    networks:
+      # Fixed address: Stalwart accepts the service account's password (and
+      # those of users with two-step sign-in) only from here.
+      default: { ipv4_address: "${API_SOURCE_IP:-10.250.0.10}" }
     environment:
+      <<: *api-env
       PUBLIC_URL: https://${MAIL_HOSTNAME}
       DATABASE_URL: postgres://tbi:${APP_DB_PASSWORD}@postgres:5432/tbi?sslmode=disable
-      STALWART_URL: http://stalwart:8080
-      MAIL_HOSTNAME: ${MAIL_HOSTNAME}
-      PRIMARY_DOMAIN: ${PRIMARY_DOMAIN:?}
-      STALWART_SERVICE_USER: ${STALWART_SERVICE_USER:?}
-      STALWART_SERVICE_SECRET: ${STALWART_SERVICE_SECRET:?}
       SESSION_TTL: ${SESSION_TTL:-720h}
+      SESSION_IDLE: ${SESSION_IDLE:-168h}
+      ADMIN_REQUIRE_2FA: ${ADMIN_REQUIRE_2FA:-true}
       CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
-      # Used only by `docker compose run --rm api provision`:
+    mem_limit: 128m
+
+  # One-shot setup of Stalwart (first install, and after changing .env):
+  #   docker compose run --rm provision [--admin you@thebrilliantideas.com]
+  # The only service besides Stalwart that sees the break-glass admin; the
+  # long-running API never does.
+  provision:
+    build: { context: ../backend }
+    profiles: ["tools"]
+    entrypoint: ["/api", "provision"]
+    depends_on:
+      stalwart: { condition: service_started }
+    environment:
+      <<: *api-env
+      PUBLIC_URL: https://${MAIL_HOSTNAME}
       STALWART_RECOVERY_ADMIN: ${STALWART_RECOVERY_ADMIN:-}
       BLOB_S3_ENDPOINT: http://blobcrypt:8333
       BLOB_BUCKET: ${BLOB_BUCKET:-mail}
       TLS_CERT_FILE: /etc/letsencrypt/live/mail/fullchain.pem
-    mem_limit: 128m
 
   nginx:
     build:
@@ -157,6 +181,12 @@ services:
     volumes:
       - certs:/etc/letsencrypt
       - acme:/var/www/acme
+
+networks:
+  default:
+    ipam:
+      # Change both this and API_SOURCE_IP if the range is taken on the host.
+      config: [{ subnet: "${DOCKER_SUBNET:-10.250.0.0/24}" }]
 
 volumes:
   pgdata:

@@ -7,6 +7,7 @@
 package jmap
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -47,6 +48,21 @@ func New(st *stalwart.Client, a *auth.Service) (*Proxy, error) {
 		ModifyResponse: func(r *http.Response) error {
 			r.Header.Del("Set-Cookie")
 			r.Header.Del("WWW-Authenticate") // no browser basic-auth prompt
+			if strings.HasPrefix(r.Request.URL.Path, "/jmap/download/") {
+				// Attachments come from strangers: never render them as pages of
+				// this origin, even when opened in a new tab.
+				cd := r.Header.Get("Content-Disposition")
+				if !strings.HasPrefix(strings.ToLower(cd), "attachment") {
+					if i := strings.Index(cd, ";"); i >= 0 {
+						cd = "attachment" + cd[i:]
+					} else {
+						cd = "attachment"
+					}
+					r.Header.Set("Content-Disposition", cd)
+				}
+				r.Header.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+				r.Header.Set("X-Content-Type-Options", "nosniff")
+			}
 			return nil
 		},
 	}
@@ -55,7 +71,73 @@ func New(st *stalwart.Client, a *auth.Service) (*Proxy, error) {
 
 func (p *Proxy) Routes(mux *http.ServeMux) {
 	mux.Handle("GET /api/jmap/session", p.auth.Require(http.HandlerFunc(p.handleSession)))
-	mux.Handle("/api/jmap/", p.auth.Require(p.rp))
+	mux.Handle("/api/jmap/", p.auth.Require(guard(p.rp)))
+}
+
+// Only standard mail JMAP reaches Stalwart. Its management extension
+// (urn:stalwart:jmap, "x:" methods) is never proxied: admin work goes through
+// the audited admin API, and an admin's mail session must not carry it.
+var allowedCapabilities = map[string]bool{
+	"urn:ietf:params:jmap:core":             true,
+	"urn:ietf:params:jmap:mail":             true,
+	"urn:ietf:params:jmap:submission":       true,
+	"urn:ietf:params:jmap:vacationresponse": true,
+}
+
+const maxRequestBytes = 10 << 20
+
+func guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Upgrade") != "" {
+			httpx.Error(w, http.StatusBadRequest, "upgrade not supported")
+			return
+		}
+		rest := strings.TrimPrefix(r.URL.Path, "/api/jmap/")
+		switch {
+		case rest == "" && r.Method == http.MethodPost:
+			body, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBytes+1))
+			if err != nil || len(body) > maxRequestBytes {
+				httpx.Error(w, http.StatusRequestEntityTooLarge, "request too large")
+				return
+			}
+			if msg := checkRequest(body); msg != "" {
+				httpx.Error(w, http.StatusForbidden, msg)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			r.ContentLength = int64(len(body))
+		case strings.HasPrefix(rest, "upload/") && r.Method == http.MethodPost:
+		case strings.HasPrefix(rest, "download/") && r.Method == http.MethodGet:
+		case strings.HasPrefix(rest, "eventsource") && r.Method == http.MethodGet:
+		default:
+			httpx.Error(w, http.StatusNotFound, "not found")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// checkRequest returns why a JMAP API request is refused, or "".
+func checkRequest(body []byte) string {
+	var req struct {
+		Using       []string            `json:"using"`
+		MethodCalls [][]json.RawMessage `json:"methodCalls"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
+		return "malformed JMAP request"
+	}
+	for _, c := range req.Using {
+		if !allowedCapabilities[c] {
+			return "capability not available: " + c
+		}
+	}
+	for _, call := range req.MethodCalls {
+		var name string
+		if len(call) == 0 || json.Unmarshal(call[0], &name) != nil || strings.Contains(name, ":") || !strings.Contains(name, "/") {
+			return "method not available"
+		}
+	}
+	return ""
 }
 
 var stalwartJMAP = regexp.MustCompile(`^https?://[^/]+/jmap`)

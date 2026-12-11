@@ -8,6 +8,8 @@
 - **Reverse DNS (PTR):** set the server IP's reverse DNS to `mail.thebrilliantideas.com` in the provider's panel. Without it, Gmail and Outlook will reject or junk your mail.
 - **Firewall:** open 25, 80, 443, 465, 587, 993 and 4190, plus SSH. Port 8080 (Stalwart's admin) is bound to localhost only. Reach it with `ssh -L 8080:localhost:8080 server`.
 - **Software:** Docker Engine with the Compose plugin.
+- **Docker networking:** in `/etc/docker/daemon.json` set `{"userland-proxy": false}`, then `systemctl restart docker`. With the userland proxy, connections that arrive over IPv6 reach the containers from the Docker gateway's address, so Stalwart would see every IPv6 client as the same internal IP. Its per-IP limits and automatic bans would then hit everyone at once.
+- **Internal network:** the stack uses `10.250.0.0/24`, and the API has the fixed address `10.250.0.10`. Stalwart accepts the service account's password, and the passwords of people with two-step sign-in, **only** from that address. If the range is already used on the host, set `DOCKER_SUBNET` and `API_SOURCE_IP` in `.env`, then run provisioning again.
 
 ## 2. DNS for the mail host (Cloudflare)
 
@@ -58,7 +60,7 @@ Then:
 docker compose up -d --build postgres blobcrypt stalwart
 
 # 3. Configure Stalwart and create your own admin account (the password prints once)
-docker compose run --rm api provision --admin allen@thebrilliantideas.com
+docker compose run --rm provision --admin allen@thebrilliantideas.com
 
 # 4. Apply the encrypted blob store
 docker compose restart stalwart
@@ -68,7 +70,8 @@ Step 3 is safe to re-run. It:
 
 - creates the primary domain;
 - sets the hostname and default domain;
-- creates the hidden service account;
+- creates the hidden service account, whose password works only from the API's address;
+- exempts the API's address from Stalwart's automatic IP ban, because every web and mobile sign-in reaches Stalwart from there (the API applies its own limits per real client IP);
 - points storage at the encrypting gateway;
 - registers the TLS certificate;
 - turns off the AI spam module;
@@ -87,7 +90,12 @@ docker compose up -d --build
 41 2 * * * /opt/tbi-mail/scripts/backup.sh
 ```
 
-Open `https://mail.thebrilliantideas.com` and sign in.
+Open `https://mail.thebrilliantideas.com` and sign in. Then open **Account security** (click your name):
+
+- change the printed password;
+- turn on two-step sign-in. The admin console stays closed until you do.
+
+`provision` is a separate one-shot service (profile `tools`). It is the only container besides Stalwart that gets `STALWART_RECOVERY_ADMIN`; the API never sees it.
 
 ## 5. Add domains
 
@@ -139,6 +147,8 @@ only at cut-over.
 | Backups | Nightly encrypted `pg_dump` of both databases to `r2crypt:backups/`, kept for 30 days. Mail bodies are already in R2. |
 | Restore a database | `docker compose exec -T blobcrypt rclone cat r2crypt:backups/stalwart/<file>.dump \| docker compose exec -T postgres pg_restore -U postgres -d stalwart --clean` |
 | Emergency admin access | Set `STALWART_RECOVERY_ADMIN` again, run `docker compose up -d stalwart`, then remove it when done. |
+| Re-run provisioning (after changing `.env`) | Set `STALWART_RECOVERY_ADMIN`, `docker compose up -d stalwart`, `docker compose run --rm provision`, then empty it again. |
+| Admin locked out of two-step sign-in (no phone, no recovery codes) | Another admin uses **Reset two-step**. If there is none: `docker compose exec postgres psql -U postgres -d tbi -c "DELETE FROM two_factor WHERE login='you@…'"`. The password then still works only through the web app until provisioning or an admin password reset. |
 | Stalwart web admin | `ssh -L 8080:localhost:8080 server`, then open http://localhost:8080 |
 
 ## 7. Before going live: tests to run on the real server
@@ -153,3 +163,5 @@ These cannot be checked on a development machine:
    - If they are slow, raise `BLOB_CACHE_SIZE`.
 3. **Memory under load:** import one large mailbox with `scripts/migrate-mailbox.sh` and watch `docker stats`.
 4. **Restore drill:** restore last night's backup into a scratch server using only the offline copy of the keys.
+5. **Client addresses:** sign in to IMAP from a phone on mobile data (IPv4 and, if the server has it, IPv6) with a wrong password, and check that `docker compose logs stalwart` shows the phone's real public IP, not `10.250.0.1`. If it shows the gateway, `userland-proxy` is still on (see section 1).
+6. **Two-step sign-in:** with it turned on for a test account, IMAP login with that account's password must fail from outside.

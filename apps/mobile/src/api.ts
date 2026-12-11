@@ -1,6 +1,6 @@
 import * as SecureStore from 'expo-secure-store'
 import Constants from 'expo-constants'
-import { JmapClient, TbiApi, type Transport } from '@tbi/jmap'
+import { JmapClient, TbiApi, type Me, type SignedIn, type Transport } from '@tbi/jmap'
 
 /**
  * The mobile app talks to the same API as the web app, with a bearer token
@@ -34,8 +34,21 @@ export async function loadToken(): Promise<boolean> {
   return !!token
 }
 
-export async function signIn(email: string, password: string) {
+/**
+ * Step 1 of sign-in. Returns the user, or a challenge when the account uses
+ * two-step sign-in: pass it with the authenticator code to verifySignIn.
+ */
+export async function signIn(email: string, password: string): Promise<{ user: Me } | { challenge: string }> {
   const r = await api.login(email, password, 'mobile')
+  if (r.twoFactorRequired) return { challenge: r.challenge }
+  return { user: await keep(r) }
+}
+
+export async function verifySignIn(challenge: string, code: string): Promise<Me> {
+  return keep(await api.loginVerify(challenge, code))
+}
+
+async function keep(r: SignedIn): Promise<Me> {
   if (!r.token) throw new Error('Server did not issue a session')
   token = r.token
   await SecureStore.setItemAsync(TOKEN_KEY, r.token)

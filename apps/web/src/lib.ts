@@ -25,15 +25,18 @@ export const mail = new JmapClient(transport)
 // #/mail/<mailbox>/<thread>   conversation
 // #/search/<query>[/<thread>]
 // #/admin/<tab>
+// #/account                  account security
 
 export type Route =
   | { view: 'mail'; mailbox: string; thread?: string }
   | { view: 'search'; query: string; thread?: string }
   | { view: 'admin'; tab: string }
+  | { view: 'account' }
 
 export function parseRoute(hash: string): Route {
   const [, view, a, b] = hash.replace(/^#/, '').split('/').map((s) => (s ? decodeURIComponent(s) : s))
   if (view === 'admin') return { view: 'admin', tab: a || 'users' }
+  if (view === 'account') return { view: 'account' }
   if (view === 'search' && a) return { view: 'search', query: a, thread: b || undefined }
   return { view: 'mail', mailbox: (view === 'mail' && a) || 'inbox', thread: (view === 'mail' && b) || undefined }
 }
@@ -41,6 +44,7 @@ export function parseRoute(hash: string): Route {
 export function href(r: Route): string {
   const e = encodeURIComponent
   if (r.view === 'admin') return `#/admin/${e(r.tab)}`
+  if (r.view === 'account') return '#/account'
   if (r.view === 'search') return `#/search/${e(r.query)}${r.thread ? `/${e(r.thread)}` : ''}`
   return `#/mail/${e(r.mailbox)}${r.thread ? `/${e(r.thread)}` : ''}`
 }

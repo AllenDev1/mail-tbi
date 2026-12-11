@@ -49,6 +49,14 @@ func (l *limiter) allow(key string) bool {
 	return b.count <= l.max
 }
 
+// blocked reports whether key has used up its attempts, without counting one.
+func (l *limiter) blocked(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b, ok := l.hits[key]
+	return ok && time.Now().Before(b.reset) && b.count >= l.max
+}
+
 func (l *limiter) clear(key string) {
 	l.mu.Lock()
 	delete(l.hits, key)

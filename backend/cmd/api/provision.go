@@ -19,7 +19,7 @@ import (
 // provision brings a Stalwart server to the state TBI Mail needs. It is
 // idempotent: run it after the first start, and again after changing .env.
 //
-//	docker compose run --rm api provision [--admin you@thebrilliantideas.com]
+//	docker compose run --rm provision [--admin you@thebrilliantideas.com]
 //
 // It authenticates with STALWART_RECOVERY_ADMIN ("user:password"), the same
 // variable Stalwart reads; remove that variable from .env afterwards.
@@ -80,12 +80,16 @@ func provision(ctx context.Context, args []string) error {
 	step("hostname %s", cfg.MailHostname)
 
 	// 3. API service account: administration + impersonation. Its password is
-	//    accepted only from private (Docker) networks, never from the internet.
+	//    accepted only from the API container's fixed address (API_SOURCE_IP),
+	//    never from the internet.
+	if cfg.APISourceIP == "" {
+		step("warning: API_SOURCE_IP is not set; the service account is limited to private networks only")
+	}
 	svc := dir.FindByAddress(cfg.ServiceUser)
 	cred := map[string]any{
 		"@type":      "Password",
 		"secret":     cfg.ServicePass,
-		"allowedIps": map[string]bool{"10.0.0.0/8": true, "172.16.0.0/12": true, "192.168.0.0/16": true, "127.0.0.0/8": true},
+		"allowedIps": stalwart.TrustedSources(cfg.APISourceIP),
 	}
 	if svc == nil {
 		if _, err := st.Create(ctx, "x:Account", map[string]any{
@@ -104,6 +108,16 @@ func provision(ctx context.Context, args []string) error {
 			return fmt.Errorf("update service account: %w", err)
 		}
 		step("service account %s updated", cfg.ServiceUser)
+	}
+
+	// 3b. Never auto-ban the API: every web sign-in reaches Stalwart from its
+	//     address, so a burst of wrong passwords from users would otherwise
+	//     lock everybody out. The API applies its own per-IP limits.
+	if cfg.APISourceIP != "" {
+		if err := allowAPIAddress(ctx, st, cfg.APISourceIP); err != nil {
+			return err
+		}
+		step("API address %s exempt from Stalwart's automatic IP ban", cfg.APISourceIP)
 	}
 
 	// 4. Message storage: encrypted S3 gateway (blobcrypt -> Cloudflare R2).
@@ -189,11 +203,36 @@ func provision(ctx context.Context, args []string) error {
 				return fmt.Errorf("create admin: %w", err)
 			}
 			step("created administrator %s with password: %s", addr, pw)
-			step("sign in at %s and change it (Admin console > People > Reset password)", cfg.PublicURL)
+			step("sign in at %s, change it under Account security and turn on two-step sign-in", cfg.PublicURL)
 		}
 	}
 
-	fmt.Println("Done. Remove STALWART_RECOVERY_ADMIN from .env and run: docker compose up -d")
+	fmt.Println("Done. Empty STALWART_RECOVERY_ADMIN in .env and run: docker compose up -d")
+	return nil
+}
+
+func allowAPIAddress(ctx context.Context, st *stalwart.Client, ip string) error {
+	var cur []struct {
+		ID      string `json:"id"`
+		Address string `json:"address"`
+	}
+	if err := st.Get(ctx, "x:AllowedIp", nil, []string{"id", "address"}, &cur); err != nil {
+		return fmt.Errorf("list allowed IPs: %w", err)
+	}
+	want := ""
+	for k := range stalwart.TrustedSources(ip) {
+		want = k
+	}
+	for _, a := range cur {
+		if a.Address == ip || a.Address == want {
+			return nil
+		}
+	}
+	if _, err := st.Create(ctx, "x:AllowedIp", map[string]any{
+		"address": want, "reason": "TBI Mail API (web and mobile sign-ins)",
+	}); err != nil {
+		return fmt.Errorf("allow API address: %w", err)
+	}
 	return nil
 }
 

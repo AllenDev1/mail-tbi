@@ -7,7 +7,7 @@ import {
   assess, displayName, formatAddressList, parseAddressList, quote, replySubject, shortDate, textOf,
   type Email, type EmailSummary, type Mailbox, type Me,
 } from '@tbi/jmap'
-import { mail, signIn } from './api'
+import { mail, signIn, verifySignIn } from './api'
 import { colors } from './theme'
 
 const COMPANY_NAMES = ['The Brilliant Ideas', 'Brilliant Ideas']
@@ -20,14 +20,26 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // Set after a correct password when the account uses two-step sign-in.
+  const [challenge, setChallenge] = useState('')
+  const [code, setCode] = useState('')
 
   async function submit() {
     setBusy(true)
     setError('')
     try {
-      onSignedIn(await signIn(email.trim(), password))
+      if (challenge) return onSignedIn(await verifySignIn(challenge, code))
+      const r = await signIn(email.trim(), password)
+      if ('challenge' in r) {
+        setChallenge(r.challenge)
+        setPassword('')
+        setBusy(false)
+        return
+      }
+      onSignedIn(r.user)
     } catch (e) {
       setError(errorText(e))
+      setCode('')
       setBusy(false)
     }
   }
@@ -36,15 +48,30 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
     <KeyboardAvoidingView style={s.login} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Image source={require('../assets/brand-icon.png')} style={s.logo} />
       <Text style={s.h1}>Sign in to Mail</Text>
-      <Text style={s.muted}>Use your company email address and password.</Text>
-      <TextInput style={s.input} placeholder="you@thebrilliantideas.com" autoCapitalize="none" autoComplete="email"
-        keyboardType="email-address" textContentType="username" value={email} onChangeText={setEmail} />
-      <TextInput style={s.input} placeholder="Password" secureTextEntry textContentType="password"
-        value={password} onChangeText={setPassword} onSubmitEditing={submit} />
+      {challenge ? (
+        <>
+          <Text style={s.muted}>Enter the 6-digit code from your authenticator app, or one of your recovery codes.</Text>
+          <TextInput style={s.input} placeholder="123456" autoFocus keyboardType="number-pad" autoComplete="one-time-code"
+            textContentType="oneTimeCode" value={code} onChangeText={setCode} onSubmitEditing={submit} />
+        </>
+      ) : (
+        <>
+          <Text style={s.muted}>Use your company email address and password.</Text>
+          <TextInput style={s.input} placeholder="you@thebrilliantideas.com" autoCapitalize="none" autoComplete="email"
+            keyboardType="email-address" textContentType="username" value={email} onChangeText={setEmail} />
+          <TextInput style={s.input} placeholder="Password" secureTextEntry textContentType="password"
+            value={password} onChangeText={setPassword} onSubmitEditing={submit} />
+        </>
+      )}
       {!!error && <Text style={s.error}>{error}</Text>}
       <Pressable style={[s.btn, busy && { opacity: 0.6 }]} disabled={busy} onPress={submit}>
-        <Text style={s.btnText}>{busy ? 'Signing in…' : 'Sign in'}</Text>
+        <Text style={s.btnText}>{busy ? 'Signing in…' : challenge ? 'Verify' : 'Sign in'}</Text>
       </Pressable>
+      {!!challenge && (
+        <Pressable onPress={() => { setChallenge(''); setCode(''); setError('') }} hitSlop={10}>
+          <Text style={[s.muted, { textAlign: 'center', marginTop: 14 }]}>Start over</Text>
+        </Pressable>
+      )}
       <Text style={[s.muted, { textAlign: 'center', marginTop: 16, fontSize: 12 }]}>
         Private company system. Your mail stays on company servers.
       </Text>
@@ -82,6 +109,8 @@ export function ListScreen({ me, tick, onOpen, onCompose, onSignOut }: {
     }
   }, [current, query])
 
+  // load() sets state only after awaiting the server, not synchronously.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load() }, [load, tick])
 
   return (
@@ -199,7 +228,7 @@ export function ThreadScreen({ threadId, mailbox, me, onBack, onReply }: {
                     <Text style={{ color: colors.crimsonDark }}>
                       <Text style={s.bold}>Be careful. </Text>
                       {sec.spoofsInternalName ? 'The sender uses a company name but writes from an outside address. ' : 'This message failed sender verification. '}
-                      Don't open links or share passwords.
+                      {"Don't open links or share passwords."}
                     </Text>
                   </View>
                 )}
@@ -240,10 +269,14 @@ export function ComposeScreen({ init, me, onClose }: { init: ComposeInit; me: Me
     if (!r.valid.length) return Alert.alert('Add a recipient')
     setBusy(true)
     try {
-      await mail.send({
+      const result = await mail.send({
         from: { name: me.displayName || null, email: from }, to: r.valid, subject, text,
         inReplyTo: init.replyTo?.messageId, references: init.replyTo ? [...(init.replyTo.references ?? []), ...(init.replyTo.messageId ?? [])] : undefined,
       })
+      if (result.failed.length) {
+        Alert.alert('Not delivered', result.failed.map((f) => `${f.email}: ${f.reason}`).join('\n') +
+          '\n\nThe message is in Sent. Check the address and send it again.')
+      }
       onClose(true)
     } catch (e) {
       setBusy(false)

@@ -1,5 +1,5 @@
 import { request, type Transport } from './transport'
-import type { AdminDomain, AdminGroup, AdminUser, AuditEntry, CloudflareZones, DnsChange, DnsReport, Me, MxPreview } from './types'
+import type { AdminDomain, AdminGroup, AdminUser, AuditEntry, CloudflareZones, DnsChange, DnsReport, LoginResult, Me, MxPreview, SignedIn } from './types'
 
 /** Client for the TBI backend's own endpoints (sign-in and admin console). */
 export class TbiApi {
@@ -8,11 +8,37 @@ export class TbiApi {
     this.t = t
   }
 
+  /** Step 1. With two-step sign-in on, returns a challenge for loginVerify instead of a session. */
   login(email: string, password: string, client: 'web' | 'mobile' = 'web') {
-    return request<{ user: Me; token?: string }>(this.t, 'POST', '/api/auth/login', { email, password, client })
+    return request<LoginResult>(this.t, 'POST', '/api/auth/login', { email, password, client })
+  }
+  /** Step 2: the authenticator code (or a recovery code) for a challenge from login. */
+  loginVerify(challenge: string, code: string) {
+    return request<SignedIn>(this.t, 'POST', '/api/auth/login/verify', { challenge, code })
+  }
+  changePassword(current: string, next: string) {
+    return request<void>(this.t, 'POST', '/api/auth/password', { current, new: next })
+  }
+  twoFactorStatus() {
+    return request<{ enabled: boolean; recoveryCodesLeft: number }>(this.t, 'GET', '/api/auth/2fa')
+  }
+  /** Starts setup (password required): returns the secret and an otpauth:// URI for a QR code. */
+  twoFactorSetup(password: string) {
+    return request<{ secret: string; uri: string }>(this.t, 'POST', '/api/auth/2fa/setup', { password })
+  }
+  /** Confirms setup with a first code; returns one-time recovery codes (shown once). */
+  twoFactorEnable(code: string) {
+    return request<{ recoveryCodes: string[] }>(this.t, 'POST', '/api/auth/2fa/enable', { code })
+  }
+  twoFactorDisable(password: string, code: string) {
+    return request<void>(this.t, 'POST', '/api/auth/2fa/disable', { password, code })
   }
   logout() {
     return request<void>(this.t, 'POST', '/api/auth/logout')
+  }
+  /** Ends every session of the account, on every device (this one included). */
+  logoutAll() {
+    return request<void>(this.t, 'POST', '/api/auth/logout-all')
   }
   me() {
     return request<Me>(this.t, 'GET', '/api/auth/me')
@@ -30,6 +56,10 @@ export class TbiApi {
   }
   deleteUser(id: string) {
     return request<void>(this.t, 'DELETE', `/api/admin/users/${encodeURIComponent(id)}`)
+  }
+  /** For someone who lost their phone and recovery codes. */
+  resetUserTwoFactor(id: string) {
+    return request<void>(this.t, 'DELETE', `/api/admin/users/${encodeURIComponent(id)}/2fa`)
   }
   groups() {
     return request<AdminGroup[]>(this.t, 'GET', '/api/admin/groups')

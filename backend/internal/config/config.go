@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"strings"
 	"time"
@@ -19,10 +20,17 @@ type Config struct {
 	ServiceUser string
 	ServicePass string
 	// Optional: enables one-click DNS setup for domains hosted on Cloudflare.
+	// Admins must use two-step sign-in for the admin console (default on).
+	AdminRequire2FA bool
 	CloudflareToken string
 	CloudflareURL   string
 	SessionTTL      time.Duration
-	SecureCookies   bool
+	// A session unused for this long ends even if SessionTTL has not passed.
+	SessionIdle   time.Duration
+	SecureCookies bool
+	// The address Stalwart sees the API connect from. The service account's
+	// password and passwords of users with two-step sign-in only work from it.
+	APISourceIP string
 }
 
 // Load reads the API configuration. Provisioning (`api provision`) needs only
@@ -45,7 +53,17 @@ func Load(requireAll bool) (*Config, error) {
 		return nil, fmt.Errorf("SESSION_TTL: %w", err)
 	}
 	c.SessionTTL = ttl
+	idle, err := time.ParseDuration(env("SESSION_IDLE", "168h"))
+	if err != nil {
+		return nil, fmt.Errorf("SESSION_IDLE: %w", err)
+	}
+	c.SessionIdle = idle
+	c.APISourceIP = strings.TrimSpace(os.Getenv("API_SOURCE_IP"))
+	if c.APISourceIP != "" && net.ParseIP(c.APISourceIP) == nil {
+		return nil, fmt.Errorf("API_SOURCE_IP: %q is not an IP address", c.APISourceIP)
+	}
 	c.SecureCookies = strings.HasPrefix(c.PublicURL, "https://")
+	c.AdminRequire2FA = !strings.EqualFold(os.Getenv("ADMIN_REQUIRE_2FA"), "false")
 
 	required := map[string]string{
 		"MAIL_HOSTNAME":           c.MailHostname,

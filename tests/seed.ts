@@ -3,7 +3,8 @@
  *   ADMIN_PASSWORD=<printed by provision> npx tsx tests/seed.ts
  */
 import net from 'node:net'
-import { JmapClient, TbiApi, type Transport } from '../packages/jmap/src/index'
+import { JmapClient, TbiApi, type Me, type Transport } from '../packages/jmap/src/index'
+import { totp } from './totp'
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:5199'
 const ADMIN = process.env.ADMIN_EMAIL ?? 'boss@tbi.test'
@@ -18,6 +19,7 @@ function client() {
       const r = await fetch(BASE + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) })
       if (!r.ok) throw new Error(`login ${email}: ${r.status}`)
       cookie = (r.headers.get('set-cookie') ?? '').split(';')[0]
+      return (await r.json()) as { user?: Me; twoFactorRequired?: boolean }
     },
   }
 }
@@ -41,7 +43,25 @@ function smtp(from: string, to: string, data: string): Promise<void> {
 
 async function main() {
   const admin = client()
-  await admin.login(ADMIN, process.env.ADMIN_PASSWORD ?? '')
+  const adminPw = process.env.ADMIN_PASSWORD ?? ''
+  const signed = await admin.login(ADMIN, adminPw)
+  if (signed.twoFactorRequired) throw new Error(`${ADMIN} uses two-step sign-in: seed a fresh stack, or turn it off first`)
+  // The admin console needs two-step sign-in (ADMIN_REQUIRE_2FA): turn it on
+  // for the seeding session and off again at the end.
+  let recovery: string[] | undefined
+  if (signed.user?.twoFactorRequired) {
+    const { secret } = await admin.api.twoFactorSetup(adminPw)
+    recovery = (await admin.api.twoFactorEnable(totp(secret))).recoveryCodes
+  }
+  try {
+    await seed(admin)
+  } finally {
+    if (recovery) await admin.api.twoFactorDisable(adminPw, recovery[0])
+  }
+  console.log('Seeded.')
+}
+
+async function seed(admin: ReturnType<typeof client>) {
   await admin.api.updateUser((await admin.api.users()).find((u) => u.email === ADMIN)!.id, { displayName: 'Allen Shrestha' })
   const domains = (await admin.api.domains()).map((d) => d.name)
   if (!domains.includes('nepaler.test')) await admin.api.addDomain('nepaler.test')

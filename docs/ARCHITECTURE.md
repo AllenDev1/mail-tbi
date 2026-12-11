@@ -66,11 +66,22 @@ such as `info@nepaler.com` deliver to several people.
   - The web app uses an HttpOnly, Secure, SameSite=Strict cookie. Every write must also carry the `X-TBI-Request` header (CSRF protection).
   - Mobile apps keep a bearer token in the iOS Keychain or Android Keystore.
   - Each session is checked against the directory every 5 minutes. Removing a person, changing their password or changing their role ends their sessions.
-- **Brute force:** at most 30 sign-in attempts per IP address and 8 per address every 15 minutes.
-- **Service account:** hidden from the admin panel, cannot be edited there, cannot be used to sign in to the app, and its password is accepted only from private IP ranges.
+  - Sessions end after 30 days, or after 7 days unused. **Sign out everywhere** ends them all.
+- **Two-step sign-in (TOTP, RFC 6238):** optional for everyone, required for the admin console.
+  - The secret is sealed with AES-256-GCM, using a key derived from the service secret, so a database dump alone cannot produce codes.
+  - Each code works once (replay protection). Ten single-use recovery codes are stored only as hashes.
+  - While it is on, the account's Stalwart password is accepted only from the API's address. IMAP and SMTP from the internet then refuse the password alone, so the second step cannot be bypassed through a mail app.
+- **Brute force:** only failures count, so nobody can lock another person out by guessing.
+  - 30 failed sign-ins per IP address, 8 per account and IP, and 60 per account from anywhere, each per 15 minutes.
+  - Wrong codes, wrong current passwords and re-entered passwords share the per-account limit.
+  - Stalwart's own automatic IP ban still protects IMAP and SMTP. The API's address is exempt, because every web sign-in comes from there.
+- **Service account:** hidden from the admin panel, cannot be edited there, cannot be used to sign in to the app, and its password is accepted only from the API container's fixed address (`API_SOURCE_IP`).
+- **Break-glass admin:** `STALWART_RECOVERY_ADMIN` reaches only Stalwart and the one-shot `provision` service, never the long-running API. Keep it empty in normal operation.
+- **JMAP proxy:** forwards only mail methods. Stalwart's server-management API (`x:…`) is refused even for admins: administration goes through the admin endpoints, which are audited. Stalwart's own HTTP endpoints are not published by Nginx, except the exact mail-client autoconfig paths.
 - **Reading mail:**
   - HTML mail is sanitized with DOMPurify and rendered in a sandboxed iframe without scripts.
-  - Remote images and tracking pixels are blocked until the reader allows them.
+  - Remote images and tracking pixels are blocked until the reader allows them. A Content-Security-Policy inside the frame enforces this in the browser, even for tricks that get past the sanitizer.
+  - Links keep only http, https, mailto and tel. Attachments are always downloaded, never displayed inline by the browser.
   - The mobile app shows text only.
 - **Phishing warnings:**
   - an **External** label on every outside sender;

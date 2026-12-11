@@ -38,6 +38,7 @@ type Session struct {
 	DisplayName string
 	IsAdmin     bool
 	Client      string
+	MFA         bool // signed in (or confirmed) with a second factor
 	tokenHash   []byte
 }
 
@@ -52,8 +53,9 @@ type Service struct {
 	db      *pgxpool.Pool
 	st      *stalwart.Client
 	cfg     *config.Config
-	byIP    *limiter
-	byLogin *limiter
+	byIP    *limiter // failed sign-ins per client IP
+	byLogin *limiter // failed sign-ins per account and IP; also security actions
+	byAcct  *limiter // failed sign-ins per account from anywhere (high ceiling)
 
 	dirMu   sync.Mutex
 	dir     *stalwart.Directory
@@ -67,13 +69,16 @@ func NewService(db *pgxpool.Pool, st *stalwart.Client, cfg *config.Config) *Serv
 		cfg:     cfg,
 		byIP:    newLimiter(30, 15*time.Minute),
 		byLogin: newLimiter(8, 15*time.Minute),
+		byAcct:  newLimiter(60, 15*time.Minute),
 	}
 }
 
 func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
 	mux.Handle("POST /api/auth/logout", s.Require(http.HandlerFunc(s.handleLogout)))
+	mux.Handle("POST /api/auth/logout-all", s.Require(http.HandlerFunc(s.handleLogoutAll)))
 	mux.Handle("GET /api/auth/me", s.Require(http.HandlerFunc(s.handleMe)))
+	s.accountRoutes(mux)
 }
 
 // Directory returns domains and accounts, cached for a minute.
@@ -138,13 +143,19 @@ func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusUnauthorized, "invalid email or password")
 		return
 	}
-	if !s.byIP.allow(ip) || !s.byLogin.allow(login) {
+	// Only failures count, keyed on account+IP: someone guessing elsewhere
+	// cannot lock a person out of their own sign-in. The per-account ceiling
+	// still stops slow guessing spread across many IPs.
+	if s.byIP.blocked(ip) || s.byLogin.blocked(login+"|"+ip) || s.byAcct.blocked(login) {
 		httpx.Error(w, http.StatusTooManyRequests, "too many attempts, try again in 15 minutes")
 		return
 	}
 
 	js, err := s.st.VerifyCredentials(r.Context(), login, in.Password)
 	if errors.Is(err, stalwart.ErrBadCredentials) {
+		s.byIP.allow(ip)
+		s.byLogin.allow(login + "|" + ip)
+		s.byAcct.allow(login)
 		slog.Warn("login failed", "login", login, "ip", ip)
 		httpx.Error(w, http.StatusUnauthorized, "invalid email or password")
 		return
@@ -153,7 +164,7 @@ func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r, err)
 		return
 	}
-	s.byLogin.clear(login)
+	s.byLogin.clear(login + "|" + ip)
 	if strings.EqualFold(js.Username, s.cfg.ServiceUser) {
 		httpx.Error(w, http.StatusForbidden, "the service account cannot sign in to webmail")
 		return
@@ -166,6 +177,25 @@ func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if in.Client == "mobile" {
 		sess.Client = "mobile"
 	}
+
+	// Two-step sign-in: the password was right; now ask for the code.
+	if on, err := s.twoFactorEnabled(r.Context(), sess.Login); err != nil {
+		httpx.Internal(w, r, err)
+		return
+	} else if on {
+		challenge, err := s.newChallenge(r.Context(), sess.Login, sess.Client)
+		if err != nil {
+			httpx.Internal(w, r, err)
+			return
+		}
+		httpx.JSON(w, http.StatusOK, map[string]any{"twoFactorRequired": true, "challenge": challenge})
+		return
+	}
+	s.issue(w, r, sess, ip)
+}
+
+// issue creates the session and answers the sign-in request.
+func (s *Service) issue(w http.ResponseWriter, r *http.Request, sess *Session, ip string) {
 	if d, err := s.Directory(r.Context()); err == nil {
 		if a := d.FindByAddress(sess.Login); a != nil {
 			sess.DisplayName = a.DisplayName()
@@ -178,7 +208,7 @@ func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r, err)
 		return
 	}
-	slog.Info("login", "login", sess.Login, "client", sess.Client, "ip", ip)
+	slog.Info("login", "login", sess.Login, "client", sess.Client, "mfa", sess.MFA, "ip", ip)
 
 	resp := map[string]any{"user": s.me(r.Context(), sess)}
 	if sess.Client == "mobile" {
@@ -201,6 +231,19 @@ func (s *Service) handleLogout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// handleLogoutAll ends every session of the account, on every device.
+func (s *Service) handleLogoutAll(w http.ResponseWriter, r *http.Request) {
+	sess := FromContext(r.Context())
+	if err := s.RevokeAll(r.Context(), sess.Login); err != nil {
+		httpx.Internal(w, r, err)
+		return
+	}
+	slog.Info("logout everywhere", "login", sess.Login, "ip", httpx.ClientIP(r))
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/api/", MaxAge: -1,
+		HttpOnly: true, Secure: s.cfg.SecureCookies, SameSite: http.SameSiteStrictMode})
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Service) handleMe(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, s.me(r.Context(), FromContext(r.Context())))
 }
@@ -212,11 +255,15 @@ func (s *Service) me(ctx context.Context, sess *Session) map[string]any {
 			addresses = d.Addresses(a)
 		}
 	}
+	twoFactor, _ := s.twoFactorEnabled(ctx, sess.Login)
 	return map[string]any{
 		"login":       sess.Login,
 		"displayName": sess.DisplayName,
 		"isAdmin":     sess.IsAdmin,
-		"addresses":   addresses,
+		"twoFactor":   twoFactor,
+		// The admin console needs two-step sign-in; the app guides the admin there.
+		"twoFactorRequired": s.adminNeedsMFA(sess),
+		"addresses":         addresses,
 		// Hosted domains: the web app flags mail from anywhere else as external.
 		"domains": s.Domains(ctx),
 	}
@@ -239,10 +286,10 @@ func (s *Service) create(ctx context.Context, sess *Session, ua, ip string) (str
 		ua = ua[:300]
 	}
 	_, err := s.db.Exec(ctx, `INSERT INTO sessions
-		(token_hash, login, display_name, is_admin, client, user_agent, ip, expires_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		(token_hash, login, display_name, is_admin, client, user_agent, ip, expires_at, mfa)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
 		hashToken(token), sess.Login, sess.DisplayName, sess.IsAdmin, sess.Client, ua, ip,
-		time.Now().Add(s.cfg.SessionTTL))
+		time.Now().Add(s.cfg.SessionTTL), sess.MFA)
 	return token, err
 }
 
@@ -251,6 +298,18 @@ func (s *Service) create(ctx context.Context, sess *Session, ua, ip string) (str
 // notice such changes on their own.
 func (s *Service) RevokeAll(ctx context.Context, login string) error {
 	_, err := s.db.Exec(ctx, `DELETE FROM sessions WHERE lower(login)=lower($1)`, login)
+	return err
+}
+
+// RevokeOthers ends every session of the request's account except its own
+// (after the user changes their password, for example).
+func (s *Service) RevokeOthers(r *http.Request) error {
+	sess := FromContext(r.Context())
+	if sess == nil {
+		return errors.New("no session")
+	}
+	_, err := s.db.Exec(r.Context(), `DELETE FROM sessions WHERE lower(login)=lower($1) AND token_hash<>$2`,
+		sess.Login, sess.tokenHash)
 	return err
 }
 
@@ -276,15 +335,21 @@ func (s *Service) Require(next http.Handler) http.Handler {
 
 		sess := &Session{tokenHash: hashToken(token)}
 		var lastSeen, expires time.Time
-		err := s.db.QueryRow(r.Context(), `SELECT login, display_name, is_admin, client, last_seen_at, expires_at
+		err := s.db.QueryRow(r.Context(), `SELECT login, display_name, is_admin, client, mfa, last_seen_at, expires_at
 			FROM sessions WHERE token_hash=$1`, sess.tokenHash).
-			Scan(&sess.Login, &sess.DisplayName, &sess.IsAdmin, &sess.Client, &lastSeen, &expires)
+			Scan(&sess.Login, &sess.DisplayName, &sess.IsAdmin, &sess.Client, &sess.MFA, &lastSeen, &expires)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && time.Now().After(expires)) {
 			httpx.Error(w, http.StatusUnauthorized, "session expired")
 			return
 		}
 		if err != nil {
 			httpx.Internal(w, r, err)
+			return
+		}
+		// A session left unused (a lost phone, a shared computer) ends on its own.
+		if s.cfg.SessionIdle > 0 && time.Since(lastSeen) > s.cfg.SessionIdle {
+			_, _ = s.db.Exec(r.Context(), `DELETE FROM sessions WHERE token_hash=$1`, sess.tokenHash)
+			httpx.Error(w, http.StatusUnauthorized, "session expired")
 			return
 		}
 
@@ -307,11 +372,23 @@ func (s *Service) Require(next http.Handler) http.Handler {
 	})
 }
 
-// RequireAdmin is Require plus an admin-role check.
+// adminNeedsMFA reports whether an admin must turn on two-step sign-in (or
+// sign in again with it) before using the admin console.
+func (s *Service) adminNeedsMFA(sess *Session) bool {
+	return sess.IsAdmin && s.cfg.AdminRequire2FA && !sess.MFA
+}
+
+// RequireAdmin is Require plus an admin-role check and, when configured,
+// a session confirmed with two-step sign-in.
 func (s *Service) RequireAdmin(next http.Handler) http.Handler {
 	return s.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !FromContext(r.Context()).IsAdmin {
+		sess := FromContext(r.Context())
+		if !sess.IsAdmin {
 			httpx.Error(w, http.StatusForbidden, "administrators only")
+			return
+		}
+		if s.adminNeedsMFA(sess) {
+			httpx.Error(w, http.StatusForbidden, "the admin console needs two-step sign-in: turn it on under Account security, or sign in again with your code")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -320,6 +397,9 @@ func (s *Service) RequireAdmin(next http.Handler) http.Handler {
 
 // CleanupExpired deletes expired sessions; run by the job queue.
 func (s *Service) CleanupExpired(ctx context.Context) error {
+	if _, err := s.db.Exec(ctx, `DELETE FROM login_challenges WHERE expires_at < now()`); err != nil {
+		return err
+	}
 	_, err := s.db.Exec(ctx, `DELETE FROM sessions WHERE expires_at < now()`)
 	return err
 }

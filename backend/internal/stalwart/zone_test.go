@@ -59,3 +59,15 @@ func TestDirectoryAddresses(t *testing.T) {
 		t.Fatal("disabled alias must not resolve")
 	}
 }
+
+func TestTrustedSources(t *testing.T) {
+	if got := TrustedSources("172.30.0.10"); len(got) != 1 || !got["172.30.0.10/32"] {
+		t.Fatalf("v4: %v", got)
+	}
+	if got := TrustedSources("fd00::10"); len(got) != 1 || !got["fd00::10/128"] {
+		t.Fatalf("v6: %v", got)
+	}
+	if got := TrustedSources(""); !got["172.16.0.0/12"] {
+		t.Fatalf("fallback: %v", got)
+	}
+}

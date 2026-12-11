@@ -12,4 +12,5 @@ RUN npm run build --workspace apps/web
 FROM nginx:1.29-alpine
 COPY deploy/nginx/templates /etc/nginx/templates
 COPY deploy/nginx/security-headers.conf /etc/nginx/snippets/security-headers.conf
+COPY deploy/nginx/autoconfig-proxy.conf /etc/nginx/snippets/autoconfig-proxy.conf
 COPY --from=web /src/apps/web/dist /usr/share/nginx/html

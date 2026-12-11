@@ -214,7 +214,14 @@ export class JmapClient {
   }
 
   /** Saves the draft, submits it, and moves it from Drafts to Sent in one round trip. */
-  async send(d: Draft): Promise<void> {
+  /**
+   * Sends a message and files it in Sent. Resolves once the server accepted it.
+   * Recipients the server could not deliver to right away (for example an
+   * address on a company domain that does not exist) are returned in `failed`.
+   * Remote deliveries still in progress are listed in `queued`; if one fails
+   * later, the server sends a bounce message to the inbox.
+   */
+  async send(d: Draft): Promise<SendResult> {
     const accountId = await this.account()
     const [drafts, sent, ids] = await Promise.all([
       this.ensureMailbox('drafts', 'Drafts'), this.ensureMailbox('sent', 'Sent'), this.identities(),
@@ -246,7 +253,7 @@ export class JmapClient {
       email.attachments = d.attachments.map((a) => ({ blobId: a.blobId, type: a.type, name: a.name, disposition: 'attachment' }))
     }
     const rcpt = [...d.to, ...(d.cc ?? []), ...(d.bcc ?? [])].map((a) => ({ email: a.email }))
-    await this.call([
+    const r = await this.call([
       ['Email/set', { accountId, create: { draft: email } }, 'e'],
       ['EmailSubmission/set', {
         accountId,
@@ -256,6 +263,27 @@ export class JmapClient {
         },
       }, 's'],
     ])
+    const subId = JmapClient.result<{ created?: Record<string, { id: Id }> }>(r, 's').created?.sub?.id
+    return subId ? this.deliveryResult(accountId, subId, rcpt.map((x) => x.email)) : { failed: [], queued: [] }
+  }
+
+  /** Waits briefly for the server's first delivery attempt and reports failures. */
+  private async deliveryResult(accountId: Id, subId: Id, recipients: string[], waitMs = 5000): Promise<SendResult> {
+    const end = Date.now() + waitMs
+    for (;;) {
+      const r = await this.call([['EmailSubmission/get', { accountId, ids: [subId], properties: ['deliveryStatus'] }, 'g']])
+      const status = JmapClient.result<{ list: { deliveryStatus?: Record<string, { delivered: string; smtpReply: string }> | null }[] }>(r, 'g')
+        .list[0]?.deliveryStatus ?? {}
+      const failed: SendResult['failed'] = []
+      const queued: string[] = []
+      for (const email of recipients) {
+        const st = Object.entries(status).find(([k]) => k.toLowerCase() === email.toLowerCase())?.[1]
+        if (st?.delivered === 'no') failed.push({ email, reason: smtpReason(st.smtpReply) })
+        else if (!st || st.delivered === 'queued') queued.push(email)
+      }
+      if (!queued.length || Date.now() > end) return { failed, queued }
+      await new Promise((res) => setTimeout(res, 500))
+    }
   }
 
   // ------------------------------------------------------------ blobs & push
@@ -290,4 +318,17 @@ export class JmapClient {
       .replace('{closeafter}', 'no')
       .replace('{ping}', '60')
   }
+}
+
+export interface SendResult {
+  /** Recipients the server refused, with a readable reason. */
+  failed: { email: string; reason: string }[]
+  /** Recipients still being delivered (remote servers); failures arrive later as bounce messages. */
+  queued: string[]
+}
+
+/** "550 5.1.1 Mailbox does not exist." or "Code: 550, Enhanced code: 5.1.1, Message: ..." -> the message part. */
+export function smtpReason(reply: string): string {
+  const m = reply.match(/Message:\s*(.+)$/) ?? reply.match(/^\d{3}[ -](?:\d\.\d{1,3}\.\d{1,3}\s+)?(.+)$/)
+  return (m?.[1] ?? reply).trim()
 }

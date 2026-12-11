@@ -124,7 +124,20 @@ export interface Me {
   addresses: string[]
   /** Every domain hosted by the company. */
   domains: string[]
+  /** Two-step sign-in is on for this account. */
+  twoFactor?: boolean
+  /** Admin whose session lacks two-step sign-in: the admin console stays locked until it does. */
+  twoFactorRequired?: boolean
 }
+
+export interface SignedIn {
+  user: Me
+  /** Mobile only: the bearer token (the web app gets a cookie). */
+  token?: string
+  twoFactorRequired?: undefined
+}
+
+export type LoginResult = SignedIn | { twoFactorRequired: true; challenge: string; user?: undefined }
 
 export interface AdminUser {
   id: string
@@ -134,6 +147,7 @@ export interface AdminUser {
   quotaMB: number
   usedMB: number
   isAdmin: boolean
+  twoFactor?: boolean
 }
 
 export interface AdminGroup {

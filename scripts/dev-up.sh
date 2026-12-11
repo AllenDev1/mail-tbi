@@ -12,12 +12,24 @@ if [ ! -f .env.dev ]; then
 fi
 [ "${1:-}" = "--reset" ] && $compose down -v
 
+wait_stalwart() {
+  i=0
+  until curl -sf -o /dev/null -u admin:devadmin-secret http://127.0.0.1:8080/jmap/session; do
+    i=$((i + 1))
+    if [ "$i" -gt 180 ]; then
+      echo "Stalwart did not come up; see: $compose logs stalwart" >&2
+      exit 1
+    fi
+    sleep 1
+  done
+}
+
 $compose up -d --build postgres blobcrypt stalwart
 echo "waiting for Stalwart..."
-until curl -sf -o /dev/null -u admin:devadmin-secret http://127.0.0.1:8080/jmap/session; do sleep 1; done
+wait_stalwart
 
-$compose run --rm --build api provision --admin boss@tbi.test
+$compose run --rm --build provision --admin boss@tbi.test
 $compose restart stalwart          # applies the blob-store change
-until curl -sf -o /dev/null -u admin:devadmin-secret http://127.0.0.1:8080/jmap/session; do sleep 1; done
-$compose up -d api
+wait_stalwart
+$compose up -d --build api fakecf
 echo "API on http://localhost:8000 — now run: npm run dev:web (http://localhost:5199)"

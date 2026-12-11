@@ -24,6 +24,8 @@ export default function App() {
   return (
     <MailApp
       me={me}
+      onMeChanged={() => api.me().then(setMe, () => {})}
+      onSignedOutEverywhere={signOut}
       onSignOut={async () => {
         await api.logout().catch(() => {})
         signOut()

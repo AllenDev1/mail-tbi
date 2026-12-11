@@ -67,7 +67,10 @@ on your plan.
    hand with a single record: `MX 10 mail.thebrilliantideas.com`.
 3. Run `scripts/migrate-mailbox.sh` again for every mailbox. This catch-up copies what arrived in Zoho in the meantime.
 4. Hand out passwords. People sign in at `https://mail.thebrilliantideas.com` or in the
-   app and change their password.
+   app, then open **Account security** (click their name) to change their password and,
+   ideally, turn on two-step sign-in. Do this after the last `migrate-mailbox.sh` run for
+   that person: once two-step sign-in is on, their password works only through the TBI
+   Mail apps, not over IMAP.
 5. Send a test from each application that uses Zoho SMTP.
 6. Watch DMARC reports for 2–4 weeks, then tighten DMARC to `p=quarantine`.
 
@@ -89,3 +92,4 @@ the same script with its source and destination swapped.
 | SMTP | mail.thebrilliantideas.com | 465 (SSL/TLS) or 587 (STARTTLS) | Required |
 
 The user name is the full email address. Thunderbird and Apple Mail detect these settings automatically.
+These apps cannot be used by people who turned on two-step sign-in.

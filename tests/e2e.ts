@@ -4,15 +4,23 @@
  * exactly like the browser does, and checks the privacy/security guarantees.
  *
  *   ADMIN_PASSWORD=<printed by provision> npx tsx tests/e2e.ts
+ *
+ * The dev API runs with ADMIN_REQUIRE_2FA=true: the test turns on two-step
+ * sign-in for the admin at the start and off again at the end.
  */
 import { execSync } from 'node:child_process'
 import { ApiError, JmapClient, TbiApi, type Transport } from '../packages/jmap/src/index'
+import { step, totp } from './totp'
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:5199'
 const ADMIN = process.env.ADMIN_EMAIL ?? 'boss@tbi.test'
 const ADMIN_PW = process.env.ADMIN_PASSWORD ?? ''
 const stamp = Date.now().toString(36)
 const DOMAIN2 = 'nepaler.test'
+const DEV = 'docker compose -f deploy/docker-compose.dev.yml --env-file deploy/.env.dev'
+const STALWART = 'http://127.0.0.1:8080' // reached from the host: NOT the API's address
+const basic = (u: string, p: string) => 'Basic ' + Buffer.from(`${u}:${p}`).toString('base64')
+const status = (p: Promise<unknown>) => p.then(() => 200, (e) => (e instanceof ApiError ? e.status : -1))
 
 let failures = 0
 function check(name: string, ok: boolean, extra = '') {
@@ -32,11 +40,19 @@ function session() {
   return {
     api, mail,
     async login(email: string, password: string) {
-      const res = await fetch(BASE + '/api/auth/login', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }),
+      return this.post('/api/auth/login', { email, password })
+    },
+    /** Second step of a two-step sign-in. */
+    async verify(challenge: string, code: string) {
+      return this.post('/api/auth/login/verify', { challenge, code })
+    },
+    async post(path: string, body: unknown) {
+      const res = await fetch(BASE + path, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       })
       if (!res.ok) throw new ApiError(res.status, await res.text())
-      cookie = (res.headers.get('set-cookie') ?? '').split(';')[0]
+      const c = (res.headers.get('set-cookie') ?? '').split(';')[0]
+      if (c) cookie = c
       return res.json()
     },
     cookie: () => cookie,
@@ -53,6 +69,8 @@ async function waitFor<T>(fn: () => Promise<T | undefined>, ms = 20000): Promise
   return undefined
 }
 
+let adminTwoFactor: { recovery: string[] } | undefined
+
 async function main() {
   if (!ADMIN_PW) throw new Error('set ADMIN_PASSWORD (printed by `api provision`)')
 
@@ -63,8 +81,48 @@ async function main() {
   check('impersonation syntax in login is refused', svc.status === 401)
 
   const admin = session()
-  const me = (await admin.login(ADMIN, ADMIN_PW)).user
+  let first = await admin.login(ADMIN, ADMIN_PW)
+  if (first.twoFactorRequired) {
+    // Left on by an interrupted run: clear it the way an operator would.
+    execSync(`${DEV} exec -T postgres psql -q -U postgres -d tbi -c "DELETE FROM two_factor WHERE login='${ADMIN}'"`)
+    first = await admin.login(ADMIN, ADMIN_PW)
+  }
+  const me = first.user
   check('admin signs in', me.isAdmin === true, JSON.stringify(me))
+  check('admin without two-step sign-in is asked to turn it on', me.twoFactorRequired === true)
+  check('admin console refused until two-step sign-in is on', (await status(admin.api.users())) === 403)
+
+  // ---- two-step sign-in (TOTP)
+  const setup = await admin.api.twoFactorSetup(ADMIN_PW)
+  check('setup returns an authenticator URI', setup.uri.startsWith('otpauth://totp/') && setup.uri.includes(setup.secret))
+  check('setup needs the password', (await status(admin.api.twoFactorSetup('wrong-' + stamp))) === 400)
+  check('a wrong first code does not turn it on', (await status(admin.api.twoFactorEnable(totp(setup.secret, step() - 5)))) === 400)
+  const enabledAt = step()
+  const { recoveryCodes } = await admin.api.twoFactorEnable(totp(setup.secret, enabledAt))
+  adminTwoFactor = { recovery: recoveryCodes }
+  check('two-step sign-in on, with 10 recovery codes', recoveryCodes.length === 10 && new Set(recoveryCodes).size === 10)
+  check('admin console opens in the confirming session', (await admin.api.users()).length > 0)
+  const direct = await fetch(STALWART + '/jmap/session', { headers: { Authorization: basic(ADMIN, ADMIN_PW) } })
+  check('with two-step on, the password alone is refused by the mail server', direct.status === 401 || direct.status === 403, `HTTP ${direct.status}`)
+
+  const admin2 = session()
+  const step1 = await admin2.login(ADMIN, ADMIN_PW)
+  check('password step asks for the code, no session yet', step1.twoFactorRequired === true && !!step1.challenge && !admin2.cookie())
+  check('a wrong code is refused', (await status(admin2.verify(step1.challenge, totp(setup.secret, enabledAt - 4)))) === 400)
+  const nextCode = totp(setup.secret, enabledAt + 1)
+  const signed = await admin2.verify(step1.challenge, nextCode)
+  check('the code completes sign-in', signed.user?.login === ADMIN && !signed.user.twoFactorRequired && !!admin2.cookie())
+  const replay = await session().login(ADMIN, ADMIN_PW)
+  check('a used code cannot be replayed', (await status(session().verify(replay.challenge, nextCode))) === 400)
+  check('a challenge cannot be reused', (await status(admin2.verify(step1.challenge, nextCode))) === 400)
+  check('the service account cannot reach the mail server from outside the API',
+    (await fetch(STALWART + '/jmap/session', { headers: { Authorization: basic('mailapi@tbi.test', process.env.STALWART_SERVICE_SECRET ?? 'dev-service-secret-0123456789abcdef') } })).status === 403)
+
+  const xr = await fetch(BASE + '/api/jmap/', {
+    method: 'POST', headers: { Cookie: admin.cookie(), 'X-TBI-Request': '1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ using: ['urn:ietf:params:jmap:core', 'urn:stalwart:jmap'], methodCalls: [['x:Account/get', { ids: null }, '0']] }),
+  })
+  check('JMAP proxy refuses server-management methods, even for admins', xr.status === 403, `HTTP ${xr.status}`)
 
   const noCsrf = await fetch(BASE + '/api/admin/domains', { method: 'POST', headers: { Cookie: admin.cookie(), 'Content-Type': 'application/json' }, body: '{"name":"evil.test"}' })
   check('cookie write without X-TBI-Request is blocked (CSRF)', noCsrf.status === 403)
@@ -130,6 +188,22 @@ async function main() {
   const inSent = sent && (await a.mail.query({ mailboxId: sent.id, text: stamp })).emails.length > 0
   check('copy filed in sender\'s Sent', !!inSent)
 
+  const nobody = `nobody.${stamp}@tbi.test`
+  const bounce = await a.mail.send({ from: { name: 'Alice', email: alice }, to: [{ email: nobody }], subject: `to nobody ${stamp}`, text: 'x' })
+  check('unknown recipient reported as not delivered', bounce.failed.some((f) => f.email === nobody && !!f.reason), JSON.stringify(bounce))
+
+  // ---- the user changes their own password
+  const a2 = session()
+  await a2.login(alice, pw)
+  const newPw = 'Brand-New-Pass-' + stamp
+  check('password change needs the current password', (await status(a.api.changePassword('wrong-' + stamp, newPw))) === 400)
+  check('password change refuses short passwords', (await status(a.api.changePassword(pw, 'short'))) === 400)
+  await a.api.changePassword(pw, newPw)
+  check('other sessions end after a password change', (await fetch(BASE + '/api/jmap/session', { headers: { Cookie: a2.cookie() } })).status === 401)
+  check('the session that changed it continues', (await fetch(BASE + '/api/jmap/session', { headers: { Cookie: a.cookie() } })).status === 200)
+  check('old password no longer works', (await status(session().login(alice, pw))) === 401)
+  check('new password works', !!(await session().login(alice, newPw)).user)
+
   // ---- encryption at rest: the stored blobs must not contain plaintext
   await new Promise((r) => setTimeout(r, 3000))
   const hits = execSync(
@@ -156,9 +230,9 @@ async function main() {
   type CfRec = { type: string; name: string; content: string; priority?: number; proxied?: boolean; comment?: string | null }
   const zoneRecs = async (zone: string): Promise<CfRec[]> =>
     ((await (await fetch(CF + '/__state')).json()).result as { name: string; records: CfRec[] }[]).find((z) => z.name === zone)!.records
-  const SVC = 'Basic ' + Buffer.from(`mailapi@tbi.test:${process.env.STALWART_SERVICE_SECRET ?? 'dev-service-secret-0123456789abcdef'}`).toString('base64')
+  // Reads Stalwart directly with the break-glass admin (the service account only works from the API).
   const relaying = async (domain: string) => {
-    const r = await fetch('http://127.0.0.1:8080/jmap/', { method: 'POST', headers: { Authorization: SVC, 'Content-Type': 'application/json' },
+    const r = await fetch(STALWART + '/jmap/', { method: 'POST', headers: { Authorization: basic('admin', 'devadmin-secret'), 'Content-Type': 'application/json' },
       body: JSON.stringify({ using: ['urn:ietf:params:jmap:core', 'urn:stalwart:jmap'], methodCalls: [['x:Domain/get', { ids: null, properties: ['name', 'allowRelaying'] }, '0']] }) })
     return ((await r.json()).methodResponses[0][1].list as { name: string; allowRelaying: boolean }[]).find((d) => d.name === domain)?.allowRelaying
   }
@@ -209,11 +283,37 @@ async function main() {
   const nonAdminDns = await fetch(BASE + '/api/admin/cloudflare', { headers: { Cookie: b.cookie() } })
   check('non-admin cannot use DNS setup', nonAdminDns.status === 403)
 
+  // ---- a member's two-step sign-in, reset by an admin (lost phone)
+  const bs = await b.api.twoFactorSetup(pw)
+  await b.api.twoFactorEnable(totp(bs.secret))
+  const bobRow = (await admin.api.users()).find((u) => u.email === bob)!
+  check('admin sees who uses two-step sign-in', bobRow.twoFactor === true)
+  await admin.api.resetUserTwoFactor(bobRow.id)
+  check('admin reset turns it off', (await admin.api.users()).find((u) => u.email === bob)?.twoFactor === false)
+  check('admin reset signs the member out', (await fetch(BASE + '/api/jmap/session', { headers: { Cookie: b.cookie() } })).status === 401)
+  check('after reset the member signs in with the password', !!(await session().login(bob, pw)).user)
+  check('2FA reset is audited', (await admin.api.audit()).some((e) => e.action === 'user.2fa.reset' && e.target === bob))
+
+  // ---- sign out everywhere
+  const b3 = session(), b4 = session()
+  await b3.login(bob, pw)
+  await b4.login(bob, pw)
+  await b3.api.logoutAll()
+  const ends = await Promise.all([b3, b4].map((x) => fetch(BASE + '/api/jmap/session', { headers: { Cookie: x.cookie() } }).then((r) => r.status)))
+  check('sign out everywhere ends every session', ends.every((c) => c === 401), ends.join(','))
+
   // cleanup
   for (const u of (await admin.api.users()).filter((u) => u.email.includes(stamp))) await admin.api.deleteUser(u.id)
   for (const g of (await admin.api.groups()).filter((g) => g.email.includes(stamp))) await admin.api.deleteGroup(g.id)
   const audit = await admin.api.audit()
   check('audit log records admin actions', audit.some((e) => e.action === 'user.delete' && e.target === bob))
+
+  // ---- turn the admin's two-step sign-in off again (with a recovery code)
+  await admin.api.twoFactorDisable(ADMIN_PW, adminTwoFactor!.recovery[0])
+  adminTwoFactor = undefined
+  check('two-step sign-in turned off with a recovery code', !(await admin.api.twoFactorStatus()).enabled)
+  const back = await fetch(STALWART + '/jmap/session', { headers: { Authorization: basic(ADMIN, ADMIN_PW) } })
+  check('the password works at the mail server again', back.status === 200, `HTTP ${back.status}`)
 
   console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll checks passed')
   process.exit(failures ? 1 : 0)
@@ -221,5 +321,10 @@ async function main() {
 
 main().catch((e) => {
   console.error('ERROR', e)
+  if (adminTwoFactor) {
+    // Leave the dev admin usable for the next run.
+    execSync(`${DEV} exec -T postgres psql -q -U postgres -d tbi -c "DELETE FROM two_factor WHERE login='${ADMIN}'"`)
+    console.error('(two-step sign-in for the admin removed from the database; its password stays limited to the API until re-provisioned)')
+  }
   process.exit(1)
 })

@@ -161,14 +161,15 @@ func (s *Service) setupDomain(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]any{"created": created, "changes": plan})
 }
 
-// zoneWithDKIM returns Stalwart's zone for a domain, waiting briefly for the
-// DKIM keys, which Stalwart generates in the background right after a domain
-// is created.
+// zoneWithDKIM returns Stalwart's zone for a domain, waiting briefly for its
+// DKIM keys (Ed25519 and RSA), which Stalwart generates one after the other in
+// the background right after a domain is created.
 func (s *Service) zoneWithDKIM(ctx context.Context, id string) (string, error) {
+	const keys = 2
 	deadline := time.Now().Add(20 * time.Second)
 	for {
 		z, err := s.st.DomainZone(ctx, id)
-		if err != nil || strings.Contains(z, "._domainkey.") || time.Now().After(deadline) {
+		if err != nil || strings.Count(z, "._domainkey.") >= keys || time.Now().After(deadline) {
 			return z, err
 		}
 		select {

@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -434,4 +435,67 @@ func (d *Directory) FindByID(id string) *Account {
 		}
 	}
 	return nil
+}
+
+// PrivateNetworks are the private source ranges, the fallback when the API's
+// own address is not configured.
+var PrivateNetworks = map[string]bool{"10.0.0.0/8": true, "172.16.0.0/12": true, "192.168.0.0/16": true, "127.0.0.0/8": true}
+
+// TrustedSources returns the networks a restricted password is accepted from:
+// the API's fixed address when known, else every private range. The narrow
+// form matters: Docker's userland proxy can make internet clients appear to
+// come from the bridge gateway, which is inside the private ranges.
+func TrustedSources(apiIP string) map[string]bool {
+	ip := net.ParseIP(apiIP)
+	if ip == nil {
+		return PrivateNetworks
+	}
+	if ip.To4() != nil {
+		return map[string]bool{ip.String() + "/32": true}
+	}
+	return map[string]bool{ip.String() + "/128": true}
+}
+
+// passwordKeys returns the keys of the account's password credentials.
+func passwordKeys(a *Account) []string {
+	var keys []string
+	for k, c := range a.Credentials {
+		if c.Type == "Password" {
+			keys = append(keys, k)
+		}
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// PasswordPatch returns the patch that sets an account's password, keeping
+// the credential's other settings (such as allowedIps).
+func PasswordPatch(a *Account, password string) map[string]any {
+	if keys := passwordKeys(a); len(keys) > 0 {
+		return map[string]any{"credentials/" + keys[0] + "/secret": password}
+	}
+	return map[string]any{"credentials/" + fmt.Sprint(len(a.Credentials)+100): map[string]any{"@type": "Password", "secret": password}}
+}
+
+// SetPassword changes an account's password.
+func (c *Client) SetPassword(ctx context.Context, a *Account, password string) error {
+	return c.Update(ctx, "x:Account", a.ID, PasswordPatch(a, password))
+}
+
+// RestrictPassword limits where the account's password is accepted. Given the
+// API's address (TrustedSources), the password alone is useless for IMAP/SMTP
+// from the internet: used for accounts protected by two-step sign-in in the
+// API. An empty set lifts the restriction.
+func (c *Client) RestrictPassword(ctx context.Context, a *Account, sources map[string]bool) error {
+	if sources == nil {
+		sources = map[string]bool{}
+	}
+	patch := map[string]any{}
+	for _, k := range passwordKeys(a) {
+		patch["credentials/"+k+"/allowedIps"] = sources
+	}
+	if len(patch) == 0 {
+		return nil
+	}
+	return c.Update(ctx, "x:Account", a.ID, patch)
 }

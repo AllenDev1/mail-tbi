@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Mailbox, Me } from '@tbi/jmap'
+import type { Mailbox, Me, SendResult } from '@tbi/jmap'
 import { href, mail, navigate, useRoute } from '../lib'
 import { Icon, type IconName } from './Icons'
 import { MessageList } from './MessageList'
 import { Reader } from './Reader'
 import { Compose, type ComposeInit } from './Compose'
 import { Admin } from './Admin'
+import { Account } from './Account'
 
 const ROLE_ORDER = ['inbox', 'starred', 'sent', 'drafts', 'archive', 'junk', 'trash']
 const ROLE_ICON: Record<string, IconName> = {
@@ -22,13 +23,20 @@ export interface View {
   filter?: Record<string, unknown>
 }
 
-export function MailApp({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
+export function MailApp({ me, onSignOut, onMeChanged, onSignedOutEverywhere }: {
+  me: Me
+  onSignOut: () => void
+  onMeChanged: () => void
+  onSignedOutEverywhere: () => void
+}) {
   const route = useRoute()
   const [mailboxes, setMailboxes] = useState<Mailbox[]>([])
   const [tick, setTick] = useState(0) // bumps on every server push
   const [compose, setCompose] = useState<ComposeInit | null>(null)
   const [search, setSearch] = useState(route.view === 'search' ? route.query : '')
   const searchRef = useRef<HTMLInputElement>(null)
+  // Recipients the server refused right away (unknown address, rejected by the other side).
+  const [undelivered, setUndelivered] = useState<SendResult['failed']>([])
 
   const reloadMailboxes = useCallback(() => {
     mail.mailboxes(true).then(setMailboxes).catch(() => {})
@@ -84,7 +92,7 @@ export function MailApp({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   let current: View | undefined
   if (route.view === 'mail') current = views.find((v) => v.key === route.mailbox) ?? views[0]
   if (route.view === 'search') current = { key: 'search', label: `Search: ${route.query}` }
-  const threadId = route.view !== 'admin' ? route.thread : undefined
+  const threadId = route.view === 'mail' || route.view === 'search' ? route.thread : undefined
 
   return (
     <div className="app">
@@ -102,8 +110,10 @@ export function MailApp({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
             placeholder="Search mail" aria-label="Search mail" />
         </form>
         <div className="me">
-          <span className="avatar" title={me.login}>{(me.displayName || me.login)[0].toUpperCase()}</span>
-          <div className="me-text"><b>{me.displayName || me.login}</b><small>{me.login}</small></div>
+          <a className="me-link" href={href({ view: 'account' })} title="Account security">
+            <span className="avatar">{(me.displayName || me.login)[0].toUpperCase()}</span>
+            <div className="me-text"><b>{me.displayName || me.login}</b><small>{me.login}</small></div>
+          </a>
           <button className="icon-btn" title="Sign out" onClick={onSignOut}><Icon name="logout" /></button>
         </div>
       </header>
@@ -136,7 +146,9 @@ export function MailApp({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
       </nav>
 
       <main className="content">
-        {route.view === 'admin' && me.isAdmin ? (
+        {route.view === 'account' ? (
+          <Account me={me} onChanged={onMeChanged} onSignedOutEverywhere={onSignedOutEverywhere} />
+        ) : route.view === 'admin' && me.isAdmin ? (
           <Admin tab={route.tab} me={me} />
         ) : threadId ? (
           <Reader
@@ -160,7 +172,21 @@ export function MailApp({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
         ) : null}
       </main>
 
-      {compose && <Compose init={compose} me={me} onClose={() => setCompose(null)} onSent={reloadMailboxes} />}
+      {compose && <Compose init={compose} me={me} onClose={() => setCompose(null)} onSent={(r) => {
+        reloadMailboxes()
+        setUndelivered(r.failed)
+      }} />}
+
+      {undelivered.length > 0 && (
+        <div className="toast error" role="alert" data-testid="undelivered">
+          <div>
+            <b>Not delivered</b>
+            <ul>{undelivered.map((f) => <li key={f.email}>{f.email}: {f.reason}</li>)}</ul>
+            <small>The message is in Sent. Check the address and send it again.</small>
+          </div>
+          <button className="icon-btn light" title="Dismiss" onClick={() => setUndelivered([])}><Icon name="close" /></button>
+        </div>
+      )}
     </div>
   )
 }

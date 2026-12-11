@@ -11,6 +11,19 @@ const TABS: { key: string; label: string; icon: IconName }[] = [
 ]
 
 export function Admin({ tab, me }: { tab: string; me: Me }) {
+  if (me.twoFactorRequired) {
+    return (
+      <section className="admin">
+        <div className="admin-body">
+          <h2>Admin console</h2>
+          <Notice kind="error">
+            The admin console needs two-step sign-in. <a href={href({ view: 'account' })}>Turn it on under Account security</a>,
+            or if it is already on, sign out and sign in again with your code.
+          </Notice>
+        </div>
+      </section>
+    )
+  }
   return (
     <section className="admin">
       <nav className="tabs">
@@ -61,6 +74,11 @@ function Users({ me }: { me: Me }) {
     } catch (e) { setError(errorText(e)) }
   }
 
+  async function resetTwoFactor(u: AdminUser) {
+    if (!confirm(`Turn off two-step sign-in for ${u.email}?\n\nOnly do this after confirming it is really them (in person or by phone), e.g. they lost their phone and recovery codes. They will be signed out everywhere and can set it up again.`)) return
+    try { await api.resetUserTwoFactor(u.id); reload() } catch (e) { setError(errorText(e)) }
+  }
+
   async function editAliases(u: AdminUser) {
     const current = u.emails.slice(1).join(', ')
     const input = prompt(`Extra addresses for ${u.email} (any company domain), comma separated:`, current)
@@ -101,7 +119,7 @@ function Users({ me }: { me: Me }) {
       )}
       {creating && <NewUser me={me} onDone={(pw) => { setCreating(false); if (pw) setSecret(pw); reload() }} />}
       <table className="grid">
-        <thead><tr><th>Name</th><th>Addresses</th><th>Storage</th><th>Role</th><th /></tr></thead>
+        <thead><tr><th>Name</th><th>Addresses</th><th>Storage</th><th>Role</th><th>Two-step</th><th /></tr></thead>
         <tbody>
           {shown.map((u) => (
             <tr key={u.id}>
@@ -109,9 +127,11 @@ function Users({ me }: { me: Me }) {
               <td>{u.emails.map((e) => <div key={e} className="small">{e}</div>)}</td>
               <td className="small">{u.usedMB} MB{u.quotaMB ? ` / ${u.quotaMB} MB` : ''}</td>
               <td>{u.isAdmin ? <span className="chip">Admin</span> : <span className="muted small">Member</span>}</td>
+              <td>{u.twoFactor ? <span className="chip ready">On</span> : <span className={`small ${u.isAdmin ? 'error' : 'muted'}`}>Off</span>}</td>
               <td className="actions">
                 <button className="link" onClick={() => editAliases(u)}>Addresses</button>
                 <button className="link" onClick={() => resetPassword(u)}>Reset password</button>
+                {u.twoFactor && <button className="link" onClick={() => resetTwoFactor(u)}>Reset two-step</button>}
                 {u.email !== me.login && <button className="link" onClick={() => toggleAdmin(u)}>{u.isAdmin ? 'Remove admin' : 'Make admin'}</button>}
                 {u.email !== me.login && <button className="link danger" onClick={() => remove(u)}>Delete</button>}
               </td>

@@ -8,9 +8,16 @@
   - Enter their name and main address, plus any extra addresses on any company domain. For example, `priya@thebrilliantideas.com` can also have `priya@nepaler.com`.
   - Set a storage quota and choose whether they are an admin.
   - A password is generated and shown **once**. Give it to the person privately.
-- **Reset a password:** set a new one from the person's row. Every device they are signed in on is signed out.
+- **Reset a password:** set a new one from the person's row. Every device they are signed in on is signed out. People can also change their own password under **Account security** (click your name, top right).
+- **Two-step column:** shows who uses two-step sign-in. **Reset two-step** turns it off for someone who lost their phone *and* their recovery codes. Confirm it is really them first (in person or by phone): the reset signs them out everywhere, and they can sign in with their password alone until they set it up again. Resets are in the audit log.
 - **Remove a person:** deletes the account and their mail. You cannot remove yourself.
 - **Hidden account:** the internal service account (`mailapi@…`) is hidden on purpose. It lets the app work on users' behalf.
+
+### Two-step sign-in for admins
+
+The admin console only opens after two-step sign-in (`ADMIN_REQUIRE_2FA=true`, the default).
+An admin without it sees a message pointing to **Account security**. Turn it on there.
+If it is already on, sign out and sign in again with a code.
 
 ### Group addresses
 
@@ -56,6 +63,25 @@ The **System & audit** tab shows:
 
 Use your full email address. Any of your addresses works.
 
+Sessions end after 30 days, or after 7 days without use.
+
+### Account security (click your name, top right)
+
+- **Password:** change it here. Use at least 12 characters. Your other devices are signed out, so sign them in again with the new password.
+- **Two-step sign-in:** after your password, you are also asked for a 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…).
+  1. Click **Set up**, confirm your password, and scan the QR code with the app.
+  2. Type the code it shows.
+  3. Save the 10 **recovery codes** in a password manager or on paper. Each one works once if you lose your phone. They are shown only once.
+
+  To turn it off, you need your password and a code. While it is on, your password no longer works in other mail apps (Outlook, Apple Mail, phone mail apps). Use the web app and the TBI Mail app instead.
+- **Sign out everywhere:** ends every session on every computer and phone, including this one. Use it after losing a phone or using a shared computer.
+
+### When a message can't be delivered
+
+If the server refuses a recipient straight away (for example the address does not exist on a
+company domain), a red **Not delivered** box lists the address and the reason. The message is
+still in **Sent**. For outside addresses, problems found later arrive as a bounce message in your inbox.
+
 ### Safety labels
 
 - **External**: the message came from outside the company.
@@ -80,3 +106,4 @@ Use **Spam** and **Not spam** to train the filter.
 ### Other mail apps
 
 Outlook, Apple Mail and Thunderbird also work. The settings are at the end of [MIGRATION.md](MIGRATION.md).
+They are not available to people with two-step sign-in turned on (see above).

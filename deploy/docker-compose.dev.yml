@@ -11,13 +11,10 @@ name: tbi-mail-dev
 x-dev-env: &dev-env
   MAIL_HOSTNAME: mail.tbi.test
   PRIMARY_DOMAIN: tbi.test
-  STALWART_RECOVERY_ADMIN: admin:devadmin-secret
   STALWART_SERVICE_USER: mailapi@tbi.test
   STALWART_SERVICE_SECRET: dev-service-secret-0123456789abcdef
-  BLOB_S3_ENDPOINT: http://blobcrypt:8333
-  BLOB_S3_ACCESS_KEY: devblobkey
-  BLOB_S3_SECRET_KEY: devblobsecret0123456789
-  BLOB_BUCKET: mail
+  STALWART_URL: http://stalwart:8080
+  API_SOURCE_IP: 10.251.0.10
 
 services:
   postgres:
@@ -58,6 +55,9 @@ services:
   stalwart:
     image: stalwartlabs/stalwart:${STALWART_VERSION:-v1}
     hostname: mail.tbi.test
+    # On a fresh volume Postgres restarts once after its init scripts; Stalwart
+    # can catch it in between and exit.
+    restart: on-failure
     depends_on:
       postgres: { condition: service_healthy }
     environment:
@@ -86,14 +86,33 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       fakecf: { condition: service_started }
+    networks:
+      default: { ipv4_address: 10.251.0.10 }
     environment:
       <<: *dev-env
       CLOUDFLARE_API_TOKEN: dev-fake-cloudflare-token
       CLOUDFLARE_API_URL: http://fakecf:8787/client/v4
       PUBLIC_URL: http://localhost:5199
       DATABASE_URL: postgres://tbi:dev-app@postgres:5432/tbi?sslmode=disable
-      STALWART_URL: http://stalwart:8080
-    ports: ["127.0.0.1:8000:8000"]
+      ADMIN_REQUIRE_2FA: "true"
+    # If 8000 is taken: DEV_API_PORT=8001, and API_URL=http://127.0.0.1:8001 for Vite.
+    ports: ["127.0.0.1:${DEV_API_PORT:-8000}:8000"]
+
+  provision:
+    build: { context: ../backend }
+    profiles: ["tools"]
+    entrypoint: ["/api", "provision"]
+    environment:
+      <<: *dev-env
+      PUBLIC_URL: http://localhost:5199
+      STALWART_RECOVERY_ADMIN: admin:devadmin-secret
+      BLOB_S3_ENDPOINT: http://blobcrypt:8333
+      BLOB_BUCKET: mail
+
+networks:
+  default:
+    ipam:
+      config: [{ subnet: 10.251.0.0/24 }]
 
 volumes:
   devvault:

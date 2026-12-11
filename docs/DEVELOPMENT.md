@@ -5,7 +5,10 @@
 | Path | What it is |
 |---|---|
 | `backend/cmd/api/main.go` | API server entry point: config, database migrations, routes, job queue |
-| `backend/cmd/api/provision.go` | `api provision [--admin email]`: idempotent Stalwart setup |
+| `backend/cmd/api/provision.go` | `api provision [--admin email]` (the `provision` compose service): idempotent Stalwart setup |
+| `backend/internal/auth/account.go` | Password change, two-step sign-in (setup, verify, recovery codes), sign out everywhere |
+| `backend/internal/totp/` | RFC 6238 one-time codes |
+| `apps/web/src/components/Account.tsx` | Account security page (`#/account`) |
 | `backend/internal/config` | Environment variables |
 | `backend/internal/db` | Postgres pool and SQL migrations (`migrations/*.sql`) |
 | `backend/internal/auth` | Sign-in, sessions, CSRF check, rate limiting, directory cache |
@@ -30,13 +33,21 @@ All routes are under `/api`.
 | Method and path | Access | Purpose |
 |---|---|---|
 | `GET /api/health` | public | Liveness check |
-| `POST /api/auth/login` | public | `{email, password, client: "web" \| "mobile"}`. Sets a cookie on web and returns `{token}` on mobile. |
+| `POST /api/auth/login` | public | `{email, password, client: "web" \| "mobile"}`. Sets a cookie on web and returns `{token}` on mobile. With two-step sign-in on, returns `{twoFactorRequired: true, challenge}` instead. |
+| `POST /api/auth/login/verify` | public | `{challenge, code}`: the authenticator or recovery code. A challenge lasts 5 minutes and allows 5 tries. Then as login. |
 | `POST /api/auth/logout` | signed in | Ends the current session |
-| `GET /api/auth/me` | signed in | `{login, displayName, isAdmin, addresses, domains}` |
+| `POST /api/auth/logout-all` | signed in | Ends every session of the account |
+| `GET /api/auth/me` | signed in | `{login, displayName, isAdmin, twoFactor, twoFactorRequired, addresses, domains}` |
+| `POST /api/auth/password` | signed in | `{current, new}`. At least 12 characters. Ends the account's other sessions. |
+| `GET /api/auth/2fa` | signed in | `{enabled, recoveryCodesLeft}` |
+| `POST /api/auth/2fa/setup` | signed in | `{password}` returns `{secret, uri}` (otpauth URI for the QR code) |
+| `POST /api/auth/2fa/enable` | signed in | `{code}` returns `{recoveryCodes}` (shown once). Limits the account's Stalwart password to the API's address and ends other sessions. |
+| `POST /api/auth/2fa/disable` | signed in | `{password, code}` (a recovery code works too) |
 | `GET /api/jmap/session` | signed in | JMAP session with URLs rewritten to `/api/jmap/...` |
 | `* /api/jmap/*` | signed in | JMAP API, upload, download and event source, proxied to Stalwart |
 | `GET` / `POST /api/admin/users` | admin | List people, or create one (with aliases, quota and role) |
 | `PATCH` / `DELETE /api/admin/users/{id}` | admin | Edit (name, aliases, password, quota, role) or delete |
+| `DELETE /api/admin/users/{id}/2fa` | admin | Turn off someone's two-step sign-in (lost phone). Ends their sessions. |
 | `GET` / `POST /api/admin/groups`, `PATCH` / `DELETE /api/admin/groups/{id}` | admin | Group addresses |
 | `GET` / `POST /api/admin/domains` | admin | List or add mail domains |
 | `GET /api/admin/domains/{name}/dns` | admin | Required DNS records and their live status |
@@ -53,6 +64,9 @@ All routes are under `/api`.
 - Web requests that change data (anything other than GET) must send the `X-TBI-Request: 1` header.
 - Mobile apps send `Authorization: Bearer <token>`.
 - Errors are returned as `{error: "message"}`.
+- Admin routes also need a session confirmed with two-step sign-in, unless `ADMIN_REQUIRE_2FA=false`. Otherwise they return 403.
+- The JMAP proxy forwards only JMAP core, mail, submission and vacation-response methods. Stalwart's management methods (`x:…`) are refused with 403, even for admins. WebSocket upgrades are refused. Downloads are always sent as attachments, with a sandbox CSP.
+- Sign-in limits count failures only: 30 per IP, 8 per account and IP, and 60 per account from anywhere, each per 15 minutes. The same per-account limit covers wrong codes, wrong current passwords and re-entered passwords.
 
 ## Environment variables (API)
 
@@ -64,7 +78,10 @@ All routes are under `/api`.
 | `STALWART_SERVICE_SECRET` | yes | | At least 24 characters |
 | `STALWART_URL` | | `http://localhost:8080` | |
 | `PUBLIC_URL` | | `http://localhost:5173` | Cookies are marked Secure when this starts with `https://` |
-| `SESSION_TTL` | | `720h` | |
+| `SESSION_TTL` | | `720h` | Hard limit for a session |
+| `SESSION_IDLE` | | `168h` | A session unused this long ends |
+| `ADMIN_REQUIRE_2FA` | | `true` | Admin console needs two-step sign-in |
+| `API_SOURCE_IP` | | (compose: `10.250.0.10`) | The API's fixed address. The service account's password, and those of people with two-step sign-in, work only from here. Unset means private ranges, which is weaker. |
 | `ADDR` | | `:8000` | |
 | `CLOUDFLARE_API_TOKEN` | | | Turns on one-click DNS setup. Needs Zone:Read and DNS:Edit on all zones. |
 | `CLOUDFLARE_API_URL` | | Cloudflare's API | Points the API at the fake Cloudflare in dev and tests |
@@ -96,6 +113,7 @@ To add a job, register it with `q.Handle("kind", fn)`, then queue it with
 ```sh
 cd backend && go test ./...                          # zone parser, alias logic, SPF merge, provider detection
 ADMIN_PASSWORD=... npx tsx tests/e2e.ts             # needs scripts/dev-up.sh and npm run dev:web running
+ADMIN_PASSWORD=... npx tsx tests/seed.ts            # demo people and mail
 cd apps/mobile && npx tsc --noEmit
 npm run build:web
 ```
@@ -109,6 +127,13 @@ that are not set up yet. It accepts:
 - `POST /__zone {"name": "x.test"}`: add an empty zone.
 
 The e2e test resets it and adds a new zone on every run.
+
+The dev API requires two-step sign-in for admins, like production. The e2e test and the seed
+turn it on for `boss@tbi.test` (codes from `tests/totp.ts`) and off again at the end. If a run
+is interrupted, the e2e test clears the leftover row next time.
+
+The dev API listens on `127.0.0.1:8000`. If that port is taken, start it with
+`DEV_API_PORT=8001` and run Vite with `API_URL=http://127.0.0.1:8001 npm run dev:web`.
 
 Without a local Go install, run the backend tests in Docker:
 `docker run --rm -v "$PWD/backend:/src" -w /src golang:1-alpine go test ./...`
