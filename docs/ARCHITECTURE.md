@@ -56,7 +56,7 @@ Setup leaves out records this server can't serve yet: CalDAV/CardDAV/JMAP SRV re
 an HTTPS certificate per domain).
 
 A person can own addresses on several domains as aliases of one account. For
-example, `priya@thebrilliantideas.com` can also hold `priya@nepaler.com`. They sign
+example, `name@thebrilliantideas.com` can also hold `name@nepaler.com`. They sign
 in with either address and choose the From address when composing. Group addresses
 such as `info@nepaler.com` deliver to several people.
 

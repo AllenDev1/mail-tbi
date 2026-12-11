@@ -62,7 +62,7 @@ async function main() {
 }
 
 async function seed(admin: ReturnType<typeof client>) {
-  await admin.api.updateUser((await admin.api.users()).find((u) => u.email === ADMIN)!.id, { displayName: 'Allen Shrestha' })
+  await admin.api.updateUser((await admin.api.users()).find((u) => u.email === ADMIN)!.id, { displayName: 'Demo Admin' })
   const domains = (await admin.api.domains()).map((d) => d.name)
   if (!domains.includes('nepaler.test')) await admin.api.addDomain('nepaler.test')
   if (!domains.includes('nepedu.test')) await admin.api.addDomain('nepedu.test')
@@ -84,9 +84,9 @@ async function seed(admin: ReturnType<typeof client>) {
     await c.login(from, PW)
     await c.mail.send({ from: { email: fromAlias ?? from }, to: [{ email: ADMIN }], subject, text })
   }
-  await send('ram@tbi.test', 'Server invoice for December', 'Hi Allen,\n\nThe VPS invoice for December is attached in the shared drive. Total is NPR 6,400.\n\nRam')
+  await send('ram@tbi.test', 'Server invoice for December', 'Hi,\n\nThe VPS invoice for December is attached in the shared drive. Total is NPR 6,400.\n\nRam')
   await send('sita@nepedu.test', 'NepEdu: term results upload', 'Namaste,\n\nThe term results are ready to upload to the portal. Can we schedule it for Friday?\n\nSita')
-  await send('priya@tbi.test', 'Nepaler launch checklist', 'Allen,\n\nI moved the launch to next Tuesday. Remaining items:\n- final copy review\n- payment gateway test\n- DNS switch\n\nPriya', 'priya@nepaler.test')
+  await send('priya@tbi.test', 'Nepaler launch checklist', 'Hi,\n\nI moved the launch to next Tuesday. Remaining items:\n- final copy review\n- payment gateway test\n- DNS switch\n\nPriya', 'priya@nepaler.test')
 
   // An outside, phishing-style HTML message with a remote tracking pixel.
   await smtp('alerts@micros0ft-security.example', ADMIN, `From: "The Brilliant Ideas IT" <alerts@micros0ft-security.example>
@@ -94,7 +94,7 @@ To: ${ADMIN}
 Subject: Action required: verify your mailbox
 Content-Type: text/html; charset=utf-8
 
-<html><body><p>Dear user,</p><p>Your mailbox will be <b>suspended</b> today. <a href="http://micros0ft-security.example/login">Verify now</a>.</p><img src="http://tracker.example/pixel.gif?u=allen" width="1" height="1"></body></html>`)
+<html><body><p>Dear user,</p><p>Your mailbox will be <b>suspended</b> today. <a href="http://micros0ft-security.example/login">Verify now</a>.</p><img src="http://tracker.example/pixel.gif?u=demo" width="1" height="1"></body></html>`)
   await smtp('newsletter@designweekly.example', ADMIN, `From: Design Weekly <newsletter@designweekly.example>
 To: ${ADMIN}
 Subject: 12 Himalayan colour palettes for 2027

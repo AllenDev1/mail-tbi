@@ -60,7 +60,7 @@ Then:
 docker compose up -d --build postgres blobcrypt stalwart
 
 # 3. Configure Stalwart and create your own admin account (the password prints once)
-docker compose run --rm provision --admin allen@thebrilliantideas.com
+docker compose run --rm provision --admin you@thebrilliantideas.com
 
 # 4. Apply the encrypted blob store
 docker compose restart stalwart

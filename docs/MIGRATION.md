@@ -7,21 +7,15 @@ through Zoho, so nothing breaks.
 
 ## Applications that send through Zoho SMTP
 
-These were found in local project folders. Check the production servers too.
-
-| Project | Where the SMTP settings live | Sender |
-|---|---|---|
-| digital-buy | `server/.env`, plus `server/send-test-email.ts` | Zoho SMTP, company address |
-| dream-jestha | `web-jestha/.env`, `web-jestha/backend/.env` | Zoho SMTP, company address |
-| kaihatsusha | `.env` (`.env.prod.example` on production) | Zoho SMTP, company address |
-
-The senders found were `info@` and `dev@thebrilliantideas.com`. Other domains may
-have more: search each server's environment for `zoho`.
+Keep these on Zoho: nothing in this migration changes them. Before cutting over a domain,
+list every application and server that sends as one of its addresses. Search each project's
+and each server's environment files for `zoho` or `smtp`. After the switch, send a test
+from each one (cut-over step 5).
 
 ## How coexistence works
 
 - **Zoho keeps sending.** Its permission to send comes from SPF (`include:zohomail.com`) and its DKIM key (`zmail._domainkey`). The admin panel's SPF merge keeps both, so the applications above keep working unchanged.
-- **TBI Mail receives.** After the MX switch, replies, bounces and contact-form answers to `info@` and `dev@` arrive in TBI Mail. **Create those addresses in TBI Mail before the switch.** Make each one a person's mailbox or a group address that delivers to the right people.
+- **TBI Mail receives.** After the MX switch, replies, bounces and contact-form answers to the sending addresses arrive in TBI Mail. **Create those addresses in TBI Mail before the switch.** Make each one a person's mailbox or a group address that delivers to the right people.
 - **Later, optionally:** move each application to TBI Mail's own SMTP and drop Zoho:
 
   ```
@@ -46,7 +40,7 @@ on your plan.
 4. Run a bulk copy for each mailbox. It is safe to repeat:
 
    ```sh
-   scripts/migrate-mailbox.sh priya@thebrilliantideas.com
+   scripts/migrate-mailbox.sh name@thebrilliantideas.com
    ```
 
    - It asks for the Zoho password, which should be an app-specific password with IMAP enabled for that user.

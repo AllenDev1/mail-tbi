@@ -5,7 +5,7 @@
 ### People
 
 - **Add a person:**
-  - Enter their name and main address, plus any extra addresses on any company domain. For example, `priya@thebrilliantideas.com` can also have `priya@nepaler.com`.
+  - Enter their name and main address, plus any extra addresses on any company domain. For example, `name@thebrilliantideas.com` can also have `name@nepaler.com`.
   - Set a storage quota and choose whether they are an admin.
   - A password is generated and shown **once**. Give it to the person privately.
 - **Reset a password:** set a new one from the person's row. Every device they are signed in on is signed out. People can also change their own password under **Account security** (click your name, top right).

@@ -47,8 +47,8 @@ func TestVerifyWindowAndReplay(t *testing.T) {
 }
 
 func TestURI(t *testing.T) {
-	u := URI([]byte("12345678901234567890"), "TBI Mail", "allen@thebrilliantideas.com")
-	if !strings.HasPrefix(u, "otpauth://totp/TBI%20Mail:allen@thebrilliantideas.com?") || !strings.Contains(u, "secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ") {
+	u := URI([]byte("12345678901234567890"), "TBI Mail", "you@example.com")
+	if !strings.HasPrefix(u, "otpauth://totp/TBI%20Mail:you@example.com?") || !strings.Contains(u, "secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ") {
 		t.Fatal(u)
 	}
 }
