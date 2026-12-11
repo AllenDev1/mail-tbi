@@ -45,17 +45,20 @@ export function HtmlFrame({ html, allowRemote, cidUrls, onBlocked }: {
     }
   }, [doc])
 
+  // The sheet keeps email (written for white paper) on white in dark mode.
   return (
-    <iframe
-      ref={ref}
-      className="html-frame"
-      title="Message"
-      // No allow-scripts: same-origin is needed only so the frame can be sized.
-      sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-      referrerPolicy="no-referrer"
-      srcDoc={doc}
-      style={{ height }}
-    />
+    <div className="html-frame-sheet">
+      <iframe
+        ref={ref}
+        className="html-frame"
+        title="Message"
+        // No allow-scripts: same-origin is needed only so the frame can be sized.
+        sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+        referrerPolicy="no-referrer"
+        srcDoc={doc}
+        style={{ height }}
+      />
+    </div>
   )
 }
 

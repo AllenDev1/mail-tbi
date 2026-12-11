@@ -30,6 +30,9 @@ const paths: Record<string, string> = {
   check: 'M5 12l5 5 9-10',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   group: 'M4 6h16M4 12h16M4 18h10',
+  sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  moon: 'M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a7 7 0 0 0 11 11z',
+  monitor: 'M3 4h18v12H3zM8 20h8M12 16v4',
 }
 
 export type IconName = keyof typeof paths

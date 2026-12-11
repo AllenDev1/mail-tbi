@@ -7,6 +7,7 @@ import { Reader } from './Reader'
 import { Compose, type ComposeInit } from './Compose'
 import { Admin } from './Admin'
 import { Account } from './Account'
+import { setThemePref, useTheme, type ThemePref } from '../theme'
 
 const ROLE_ORDER = ['inbox', 'starred', 'sent', 'drafts', 'archive', 'junk', 'trash']
 const ROLE_ICON: Record<string, IconName> = {
@@ -14,6 +15,23 @@ const ROLE_ICON: Record<string, IconName> = {
 }
 const ROLE_LABEL: Record<string, string> = {
   inbox: 'Inbox', starred: 'Starred', sent: 'Sent', drafts: 'Drafts', archive: 'Archive', junk: 'Spam', trash: 'Trash',
+}
+
+// Cycles System → Light → Dark. The icon shows the current choice.
+const THEME_NEXT: Record<ThemePref, ThemePref> = { system: 'light', light: 'dark', dark: 'system' }
+const THEME_ICON: Record<ThemePref, IconName> = { system: 'monitor', light: 'sun', dark: 'moon' }
+const THEME_LABEL: Record<ThemePref, string> = { system: 'Same as system', light: 'Light', dark: 'Dark' }
+
+function ThemeButton() {
+  const { pref, dark } = useTheme()
+  const now = pref === 'system' ? `Same as system (${dark ? 'dark' : 'light'})` : THEME_LABEL[pref]
+  const next = THEME_LABEL[THEME_NEXT[pref]].toLowerCase()
+  return (
+    <button className="icon-btn" data-testid="theme" title={`Theme: ${now}. Click for ${next}.`}
+      aria-label={`Theme: ${now}. Switch to ${next}.`} onClick={() => setThemePref(THEME_NEXT[pref])}>
+      <Icon name={THEME_ICON[pref]} />
+    </button>
+  )
 }
 
 export interface View {
@@ -114,6 +132,7 @@ export function MailApp({ me, onSignOut, onMeChanged, onSignedOutEverywhere }: {
             <span className="avatar">{(me.displayName || me.login)[0].toUpperCase()}</span>
             <div className="me-text"><b>{me.displayName || me.login}</b><small>{me.login}</small></div>
           </a>
+          <ThemeButton />
           <button className="icon-btn" title="Sign out" onClick={onSignOut}><Icon name="logout" /></button>
         </div>
       </header>

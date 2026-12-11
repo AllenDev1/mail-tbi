@@ -8,7 +8,7 @@ import {
   type Email, type EmailSummary, type Mailbox, type Me,
 } from '@tbi/jmap'
 import { mail, signIn, verifySignIn } from './api'
-import { colors } from './theme'
+import { useThemedStyles, type Colors } from './theme'
 
 const COMPANY_NAMES = ['The Brilliant Ideas', 'Brilliant Ideas']
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -16,6 +16,7 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 // ------------------------------------------------------------------- login
 
 export function LoginScreen({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
+  const { c, s } = useThemedStyles(makeStyles)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -51,15 +52,15 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
       {challenge ? (
         <>
           <Text style={s.muted}>Enter the 6-digit code from your authenticator app, or one of your recovery codes.</Text>
-          <TextInput style={s.input} placeholder="123456" autoFocus keyboardType="number-pad" autoComplete="one-time-code"
+          <TextInput placeholderTextColor={c.muted} style={s.input} placeholder="123456" autoFocus keyboardType="number-pad" autoComplete="one-time-code"
             textContentType="oneTimeCode" value={code} onChangeText={setCode} onSubmitEditing={submit} />
         </>
       ) : (
         <>
           <Text style={s.muted}>Use your company email address and password.</Text>
-          <TextInput style={s.input} placeholder="you@thebrilliantideas.com" autoCapitalize="none" autoComplete="email"
+          <TextInput placeholderTextColor={c.muted} style={s.input} placeholder="you@thebrilliantideas.com" autoCapitalize="none" autoComplete="email"
             keyboardType="email-address" textContentType="username" value={email} onChangeText={setEmail} />
-          <TextInput style={s.input} placeholder="Password" secureTextEntry textContentType="password"
+          <TextInput placeholderTextColor={c.muted} style={s.input} placeholder="Password" secureTextEntry textContentType="password"
             value={password} onChangeText={setPassword} onSubmitEditing={submit} />
         </>
       )}
@@ -87,6 +88,7 @@ const ROLE_LABEL: Record<string, string> = { inbox: 'Inbox', sent: 'Sent', draft
 export function ListScreen({ me, tick, onOpen, onCompose, onSignOut }: {
   me: Me; tick: number; onOpen: (threadId: string, mailbox?: Mailbox) => void; onCompose: () => void; onSignOut: () => void
 }) {
+  const { c, s } = useThemedStyles(makeStyles)
   const [boxes, setBoxes] = useState<Mailbox[]>([])
   const [current, setCurrent] = useState<Mailbox>()
   const [emails, setEmails] = useState<EmailSummary[]>([])
@@ -117,7 +119,7 @@ export function ListScreen({ me, tick, onOpen, onCompose, onSignOut }: {
     <View style={s.fill}>
       <View style={s.header}>
         <Image source={require('../assets/brand-icon.png')} style={s.smallLogo} />
-        <TextInput style={s.search} placeholder="Search mail" value={query} onChangeText={setQuery}
+        <TextInput placeholderTextColor={c.muted} style={s.search} placeholder="Search mail" value={query} onChangeText={setQuery}
           returnKeyType="search" onSubmitEditing={load} clearButtonMode="while-editing" />
         <Pressable onPress={() => Alert.alert(me.displayName || me.login, me.login, [
           { text: 'Cancel', style: 'cancel' }, { text: 'Sign out', style: 'destructive', onPress: onSignOut },
@@ -141,14 +143,14 @@ export function ListScreen({ me, tick, onOpen, onCompose, onSignOut }: {
       <FlatList
         data={emails}
         keyExtractor={(e) => e.id}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false) }} />}
+        refreshControl={<RefreshControl tintColor={c.muted} refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false) }} />}
         ListEmptyComponent={<Text style={[s.muted, { textAlign: 'center', marginTop: 60 }]}>No messages</Text>}
         renderItem={({ item: e }) => {
           const unread = !e.keywords.$seen
           const outgoing = current?.role === 'sent' || current?.role === 'drafts'
           return (
             <Pressable style={s.row} onPress={() => onOpen(e.threadId, current)}>
-              <View style={[s.avatar, { backgroundColor: unread ? colors.blue : colors.line }]}>
+              <View style={[s.avatar, { backgroundColor: unread ? c.blue : c.line }]}>
                 <Text style={s.avatarText}>{displayName((outgoing ? e.to : e.from)?.[0])[0]?.toUpperCase()}</Text>
               </View>
               <View style={{ flex: 1 }}>
@@ -161,7 +163,7 @@ export function ListScreen({ me, tick, onOpen, onCompose, onSignOut }: {
                 <Text numberOfLines={1} style={[s.subject, unread && s.bold]}>{e.subject || '(no subject)'}</Text>
                 <Text numberOfLines={1} style={s.muted}>{e.preview}</Text>
               </View>
-              {!!e.keywords.$flagged && <Text style={{ color: colors.gold, fontSize: 18 }}>★</Text>}
+              {!!e.keywords.$flagged && <Text style={{ color: c.gold, fontSize: 18 }}>★</Text>}
             </Pressable>
           )
         }}
@@ -181,6 +183,7 @@ function rank(m: Mailbox) {
 export function ThreadScreen({ threadId, mailbox, me, onBack, onReply }: {
   threadId: string; mailbox?: Mailbox; me: Me; onBack: () => void; onReply: (e: Email) => void
 }) {
+  const { c, s } = useThemedStyles(makeStyles)
   const [emails, setEmails] = useState<Email[]>()
   const [error, setError] = useState('')
 
@@ -210,29 +213,29 @@ export function ThreadScreen({ threadId, mailbox, me, onBack, onReply }: {
         {mailbox?.role === 'junk'
           ? <Pressable onPress={() => act((ids) => mail.notSpam(ids))} hitSlop={8}><Text style={s.toolText}>Not spam</Text></Pressable>
           : <Pressable onPress={() => act((ids) => mail.reportSpam(ids))} hitSlop={8}><Text style={s.toolText}>Spam</Text></Pressable>}
-        <Pressable onPress={() => act((ids) => mail.trash(ids))} hitSlop={8}><Text style={[s.toolText, { color: colors.crimsonDark }]}>Delete</Text></Pressable>
+        <Pressable onPress={() => act((ids) => mail.trash(ids))} hitSlop={8}><Text style={[s.toolText, { color: c.dangerInk }]}>Delete</Text></Pressable>
       </View>
       {!!error && <Text style={[s.error, { padding: 12 }]}>{error}</Text>}
-      {!emails ? <ActivityIndicator style={{ marginTop: 40 }} color={colors.crimson} /> : (
+      {!emails ? <ActivityIndicator style={{ marginTop: 40 }} color={c.crimson} /> : (
         <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 60 }}>
           <Text style={s.threadSubject}>{emails[emails.length - 1]?.subject || '(no subject)'}</Text>
           {emails.map((e) => {
             const sec = assess(e, me.domains, COMPANY_NAMES)
             return (
               <View key={e.id} style={s.message}>
-                <Text style={s.bold}>{displayName(e.from?.[0])} <Text style={s.muted}>&lt;{e.from?.[0]?.email}&gt;</Text></Text>
+                <Text style={[s.bold, s.ink]}>{displayName(e.from?.[0])} <Text style={s.muted}>&lt;{e.from?.[0]?.email}&gt;</Text></Text>
                 {sec.external && <Text style={s.external}>External sender</Text>}
                 <Text style={[s.muted, { fontSize: 12 }]}>to {formatAddressList(e.to)} · {new Date(e.receivedAt).toLocaleString()}</Text>
                 {(sec.authFailed || sec.spoofsInternalName) && (
-                  <View style={[s.banner, { backgroundColor: colors.dangerBg }]}>
-                    <Text style={{ color: colors.crimsonDark }}>
+                  <View style={[s.banner, { backgroundColor: c.dangerBg }]}>
+                    <Text style={{ color: c.dangerInk }}>
                       <Text style={s.bold}>Be careful. </Text>
                       {sec.spoofsInternalName ? 'The sender uses a company name but writes from an outside address. ' : 'This message failed sender verification. '}
                       {"Don't open links or share passwords."}
                     </Text>
                   </View>
                 )}
-                {sec.spam && <View style={[s.banner, { backgroundColor: colors.warnBg }]}><Text>The spam filter flagged this message.</Text></View>}
+                {sec.spam && <View style={[s.banner, { backgroundColor: c.warnBg }]}><Text style={{ color: c.warnText }}>The spam filter flagged this message.</Text></View>}
                 {/* Text rendering only: no remote content is ever loaded on mobile. */}
                 <Text selectable style={s.body}>{textOf(e).trim()}</Text>
                 {e.attachments.length > 0 && <Text style={s.muted}>📎 {e.attachments.map((a) => a.name ?? 'attachment').join(', ')} (open on web)</Text>}
@@ -255,6 +258,7 @@ export function composeReply(e: Email): ComposeInit {
 }
 
 export function ComposeScreen({ init, me, onClose }: { init: ComposeInit; me: Me; onClose: (sent: boolean) => void }) {
+  const { c, s } = useThemedStyles(makeStyles)
   const mine = new Set(me.addresses)
   const repliedTo = init.replyTo ? [...(init.replyTo.to ?? []), ...(init.replyTo.cc ?? [])].find((a) => mine.has(a.email.toLowerCase()))?.email : undefined
   const [from, setFrom] = useState(repliedTo ?? me.login)
@@ -302,50 +306,51 @@ export function ComposeScreen({ init, me, onClose }: { init: ComposeInit; me: Me
           ))}
         </ScrollView>
       )}
-      <TextInput style={s.field} placeholder="To" autoCapitalize="none" keyboardType="email-address" value={to} onChangeText={setTo} />
-      <TextInput style={s.field} placeholder="Subject" value={subject} onChangeText={setSubject} />
-      <TextInput style={[s.field, { flex: 1, textAlignVertical: 'top' }]} multiline placeholder="Message" value={text} onChangeText={setText} />
+      <TextInput placeholderTextColor={c.muted} style={s.field} placeholder="To" autoCapitalize="none" keyboardType="email-address" value={to} onChangeText={setTo} />
+      <TextInput placeholderTextColor={c.muted} style={s.field} placeholder="Subject" value={subject} onChangeText={setSubject} />
+      <TextInput placeholderTextColor={c.muted} style={[s.field, { flex: 1, textAlignVertical: 'top' }]} multiline placeholder="Message" value={text} onChangeText={setText} />
     </KeyboardAvoidingView>
   )
 }
 
 // ---------------------------------------------------------------- styles
 
-const s = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: colors.white },
-  login: { flex: 1, justifyContent: 'center', padding: 28, backgroundColor: colors.paper, gap: 12 },
+const makeStyles = (c: Colors) => StyleSheet.create({
+  fill: { flex: 1, backgroundColor: c.surface },
+  login: { flex: 1, justifyContent: 'center', padding: 28, backgroundColor: c.paper, gap: 12 },
   logo: { width: 56, height: 56, borderRadius: 12, marginBottom: 8 },
   smallLogo: { width: 30, height: 30, borderRadius: 7 },
-  h1: { fontSize: 28, fontWeight: '700', color: colors.ink },
-  muted: { color: colors.muted },
-  error: { color: colors.crimsonDark },
+  h1: { fontSize: 28, fontWeight: '700', color: c.ink },
+  muted: { color: c.muted },
+  error: { color: c.dangerInk },
+  ink: { color: c.ink },
   bold: { fontWeight: '700' },
-  input: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line, borderRadius: 10, padding: 14, fontSize: 16 },
-  btn: { backgroundColor: colors.crimson, borderRadius: 999, paddingVertical: 14, alignItems: 'center', marginTop: 6 },
-  btnText: { color: colors.white, fontWeight: '700', fontSize: 16 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.paper },
-  search: { flex: 1, backgroundColor: colors.sand, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 10, fontSize: 15 },
-  avatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.blue, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { color: colors.white, fontWeight: '700' },
-  chips: { flexGrow: 0, backgroundColor: colors.paper, paddingBottom: 8 },
-  chip: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, backgroundColor: colors.sand },
-  chipActive: { backgroundColor: '#f6dde2' },
-  chipText: { color: colors.ink2, fontWeight: '500' },
-  chipTextActive: { color: colors.crimsonDark, fontWeight: '700' },
-  row: { flexDirection: 'row', gap: 12, padding: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.line, alignItems: 'center' },
+  input: { backgroundColor: c.surface, color: c.ink, borderWidth: 1, borderColor: c.line, borderRadius: 10, padding: 14, fontSize: 16 },
+  btn: { backgroundColor: c.crimson, borderRadius: 999, paddingVertical: 14, alignItems: 'center', marginTop: 6 },
+  btnText: { color: c.white, fontWeight: '700', fontSize: 16 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: c.paper },
+  search: { flex: 1, backgroundColor: c.sand, color: c.ink, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 10, fontSize: 15 },
+  avatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: c.blue, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { color: c.white, fontWeight: '700' },
+  chips: { flexGrow: 0, backgroundColor: c.paper, paddingBottom: 8 },
+  chip: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, backgroundColor: c.sand },
+  chipActive: { backgroundColor: c.activeBg },
+  chipText: { color: c.ink2, fontWeight: '500' },
+  chipTextActive: { color: c.dangerInk, fontWeight: '700' },
+  row: { flexDirection: 'row', gap: 12, padding: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line, alignItems: 'center' },
   rowTop: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
-  who: { flex: 1, fontSize: 15, color: colors.ink },
-  date: { fontSize: 12, color: colors.muted },
-  subject: { fontSize: 14, color: colors.ink },
-  fab: { position: 'absolute', right: 18, bottom: 24, backgroundColor: colors.crimson, borderRadius: 18, paddingHorizontal: 20, paddingVertical: 14, elevation: 4, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
-  fabText: { color: colors.white, fontWeight: '700', fontSize: 15 },
-  toolbar: { flexDirection: 'row', alignItems: 'center', gap: 18, paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
-  toolText: { color: colors.blue, fontWeight: '600', fontSize: 15 },
-  threadSubject: { fontSize: 22, fontWeight: '700', color: colors.ink, marginBottom: 12 },
-  message: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.line, paddingVertical: 14, gap: 6 },
-  external: { alignSelf: 'flex-start', backgroundColor: colors.warnBg, color: '#b94e12', fontSize: 11, fontWeight: '700', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, overflow: 'hidden' },
+  who: { flex: 1, fontSize: 15, color: c.ink },
+  date: { fontSize: 12, color: c.muted },
+  subject: { fontSize: 14, color: c.ink },
+  fab: { position: 'absolute', right: 18, bottom: 24, backgroundColor: c.crimson, borderRadius: 18, paddingHorizontal: 20, paddingVertical: 14, elevation: 4, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
+  fabText: { color: c.white, fontWeight: '700', fontSize: 15 },
+  toolbar: { flexDirection: 'row', alignItems: 'center', gap: 18, paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line },
+  toolText: { color: c.link, fontWeight: '600', fontSize: 15 },
+  threadSubject: { fontSize: 22, fontWeight: '700', color: c.ink, marginBottom: 12 },
+  message: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line, paddingVertical: 14, gap: 6 },
+  external: { alignSelf: 'flex-start', backgroundColor: c.warnBg, color: c.warnInk, fontSize: 11, fontWeight: '700', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, overflow: 'hidden' },
   banner: { padding: 10, borderRadius: 8 },
-  body: { fontSize: 15, lineHeight: 22, color: colors.ink, marginTop: 6 },
-  ghostBtn: { alignSelf: 'flex-start', borderWidth: 1, borderColor: colors.line, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 8, marginTop: 6 },
-  field: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.line, paddingHorizontal: 16, paddingVertical: 12, fontSize: 16 },
+  body: { fontSize: 15, lineHeight: 22, color: c.ink, marginTop: 6 },
+  ghostBtn: { alignSelf: 'flex-start', borderWidth: 1, borderColor: c.line, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 8, marginTop: 6 },
+  field: { color: c.ink, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line, paddingHorizontal: 16, paddingVertical: 12, fontSize: 16 },
 })

@@ -5,7 +5,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
 import type { Mailbox, Me } from '@tbi/jmap'
 import { api, loadToken, setUnauthorizedHandler, signOut } from './src/api'
 import { ComposeScreen, ListScreen, LoginScreen, ThreadScreen, composeReply, type ComposeInit } from './src/screens'
-import { colors } from './src/theme'
+import { useColors } from './src/theme'
 
 type Screen =
   | { name: 'list' }
@@ -15,6 +15,7 @@ type Screen =
 const POLL_MS = 60_000 // refresh while open; push notifications are a later phase
 
 export default function App() {
+  const colors = useColors()
   const [me, setMe] = useState<Me | null | undefined>(undefined)
   const [screen, setScreen] = useState<Screen>({ name: 'list' })
   const [tick, setTick] = useState(0)
@@ -55,7 +56,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.paper }}>
-        <StatusBar style="dark" />
+        <StatusBar style="auto" />
         <View style={{ flex: 1 }}>{body}</View>
       </SafeAreaView>
     </SafeAreaProvider>
