@@ -9,6 +9,7 @@ import { api, loadToken, setUnauthorizedHandler, signOut as endSession } from '.
 import { SessionProvider } from '../lib/session'
 import { dark, useColors } from '../lib/theme'
 import { LoginScreen } from '../components/Login'
+import { SidebarHost } from '../components/Sidebar'
 import { Snackbar } from '../components/ui'
 
 export default function RootLayout() {
@@ -45,6 +46,8 @@ export default function RootLayout() {
   } else {
     body = (
       <SessionProvider me={me} setMe={setMe} signOut={signOut}>
+        {/* The mailbox sidebar sits behind the app; opening it moves the whole app aside. */}
+        <SidebarHost>
         {/* Each header matches its screen's background, so the bar and the page read as one surface. */}
         <Stack screenOptions={{
           headerStyle: { backgroundColor: c.surface },
@@ -62,6 +65,7 @@ export default function RootLayout() {
           <Stack.Screen name="account" options={{ title: 'Account', presentation: 'card', headerStyle: { backgroundColor: c.paper }, contentStyle: { backgroundColor: c.paper } }} />
         </Stack>
         <Snackbar />
+        </SidebarHost>
       </SessionProvider>
     )
   }

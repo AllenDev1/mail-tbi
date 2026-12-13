@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ActivityIndicator, Alert, FlatList, Image, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Alert, FlatList, Image, Platform, Pressable, RefreshControl, StyleSheet, Text, TextInput, View,
 } from 'react-native'
 import { Link, Stack, useRouter } from 'expo-router'
 import type { SearchBarCommands } from 'react-native-screens'
@@ -11,12 +11,13 @@ import { mail } from '../lib/api'
 import { threadActions } from '../lib/actions'
 import { errorText } from '../lib/errors'
 import { useSession } from '../lib/session'
-import { useThemedStyles, type Colors } from '../lib/theme'
+import { dark, useThemedStyles, type Colors } from '../lib/theme'
 import { ActionSheet, type SheetOption } from '../components/ActionSheet'
 import { Icon, type IconName } from '../components/Icon'
 import { MessageRow, type SwipeAction } from '../components/MessageRow'
 import { Avatar, Button, EmptyState, Notice, SNACK_SPACE } from '../components/ui'
-import { Glass } from '../components/Glass'
+import { Glass, hasGlass } from '../components/Glass'
+import { useSidebar, type SidebarItem } from '../components/Sidebar'
 
 const PAGE = 40
 const IOS = Platform.OS === 'ios'
@@ -36,6 +37,12 @@ const EMPTY: Record<string, string> = {
   drafts: 'No drafts.', archive: 'Archived conversations appear here.', junk: 'No spam. Nice.', trash: 'Trash is empty.',
 }
 
+/** Unread count shown for a mailbox: none for Sent, Drafts and Trash, as on the web. */
+function unreadIn(v: { mailbox?: Mailbox }) {
+  const r = v.mailbox?.role
+  return v.mailbox && r !== 'sent' && r !== 'trash' && r !== 'drafts' ? v.mailbox.unreadThreads : 0
+}
+
 interface MailView {
   key: string
   label: string
@@ -52,6 +59,7 @@ export default function InboxScreen() {
 
   const [mailboxes, setMailboxes] = useState<Mailbox[]>([])
   const [viewKey, setViewKey] = useState('inbox')
+  const sidebar = useSidebar()
   const [searchText, setSearchText] = useState('')
   const searchBar = useRef<SearchBarCommands>(null)
   const [query, setQuery] = useState('') // applied on submit, not on every keystroke
@@ -254,29 +262,18 @@ export default function InboxScreen() {
 
   // --------------------------------------------------------------- render
 
-  const chips = searching ? null : (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chips} contentContainerStyle={s.chipsInner}>
-      {views.map((v) => {
-        const active = v.key === view.key
-        const unread = v.mailbox && v.mailbox.role !== 'sent' && v.mailbox.role !== 'trash' && v.mailbox.role !== 'drafts' ? v.mailbox.unreadThreads : 0
-        return (
-          <Pressable key={v.key} onPress={() => chooseView(v.key)} accessibilityRole="tab" accessibilityState={{ selected: active }}
-            accessibilityLabel={`${v.label}${unread ? `, ${unread} unread` : ''}`}
-            style={({ pressed }) => pressed && !active && { opacity: 0.7 }}>
-            <Glass style={s.chip} tint={active ? c.activeBg : undefined} fallback={active ? c.activeBg : c.sand} interactive>
-              <Icon name={v.icon} size={16} color={active ? c.activeInk : c.ink2} />
-              <Text style={[s.chipText, active && s.chipTextActive]}>{v.label}</Text>
-              {unread > 0 && <View style={[s.badge, active && s.badgeActive]}><Text style={[s.badgeText, active && s.badgeTextActive]}>{unread > 99 ? '99+' : unread}</Text></View>}
-            </Glass>
-          </Pressable>
-        )
-      })}
-    </ScrollView>
-  )
+  // The sidebar (behind the app, see SidebarHost) lists the mailboxes; keep it in step with this screen.
+  const sidebarItems = useMemo<SidebarItem[]>(() => views.map((v) => ({
+    key: v.key, label: v.label, icon: v.icon, unread: unreadIn(v), active: !searching && v.key === view.key,
+  })), [views, searching, view.key])
+  const { setContent: setSidebarContent } = sidebar
+  useEffect(() => {
+    setSidebarContent({ items: sidebarItems, onSelect: chooseView })
+  })
+  useEffect(() => () => setSidebarContent(null), [setSidebarContent])
 
   const header = (
     <View style={s.listHead}>
-      {IOS && chips}
       {searching ? (
         <View style={s.titleRow}>
           <Text style={s.title} numberOfLines={1} accessibilityRole="header">Results</Text>
@@ -297,6 +294,13 @@ export default function InboxScreen() {
     </View>
   )
 
+  const fabContent = (
+    <>
+      <Icon name="pencil" size={20} color={c.onCoral} strokeWidth={2} />
+      <Text style={s.fabText}>Compose</Text>
+    </>
+  )
+
   return (
     <View style={s.fill}>
       {/* iOS: a native header, so its Liquid Glass buttons morph into the next screen's when you open a message,
@@ -305,7 +309,7 @@ export default function InboxScreen() {
         <>
           <Stack.Screen options={{
             // Solid, not see-through: Expo Router makes a header with a search bar see-through by default,
-            // which puts the list under it and hides the mailbox chips.
+            // which puts the list under it and hides the mailbox title.
             headerTransparent: false,
             headerTitle: () => <Image source={require('../../assets/logo-mark.png')} style={s.logo} resizeMode="contain" accessibilityLabel="TBI Mail" /> }} />
           <Stack.SearchBar ref={searchBar} placeholder="Search mail" placement="integratedButton" allowToolbarIntegration={false}
@@ -313,6 +317,9 @@ export default function InboxScreen() {
             onChangeText={(e) => setSearchText(e.nativeEvent.text)}
             onSearchButtonPress={(e) => setQuery(e.nativeEvent.text.trim())}
             onCancelButtonPress={clearSearch} />
+          <Stack.Toolbar placement="left">
+            <Stack.Toolbar.Button icon="line.3.horizontal" onPress={sidebar.open} accessibilityLabel="Mailboxes" />
+          </Stack.Toolbar>
           <Stack.Toolbar placement="right">
             <Stack.Toolbar.Button icon="person.crop.circle" onPress={() => router.push('/account')} accessibilityLabel="Account and settings" />
           </Stack.Toolbar>
@@ -320,7 +327,11 @@ export default function InboxScreen() {
       )}
       {!IOS && <View style={[s.top, { paddingTop: insets.top + 6 }]}>
         <View style={s.bar}>
-          <Image source={require('../../assets/logo-mark.png')} style={s.logo} resizeMode="contain" accessibilityLabel="TBI Mail" />
+          <Pressable onPress={sidebar.open} hitSlop={6} accessibilityRole="button" accessibilityLabel="Mailboxes" testID="menu">
+            <Glass style={s.avatarRing} interactive>
+              <Icon name="menu" size={22} color={c.ink} strokeWidth={2} />
+            </Glass>
+          </Pressable>
           <Glass style={s.search}>
             <Icon name="search" size={18} color={c.muted} />
             <TextInput placeholderTextColor={c.muted} style={s.searchInput} placeholder="Search mail" value={searchText}
@@ -338,7 +349,6 @@ export default function InboxScreen() {
             </Glass>
           </Pressable>
         </View>
-        {chips}
       </View>}
 
       <FlatList
@@ -371,10 +381,14 @@ export default function InboxScreen() {
       <View style={[s.fabWrap, { bottom: insets.bottom + 20 + (snack ? SNACK_SPACE : 0) }]}>
         <Link href="/compose" asChild onPress={() => prepareCompose()}>
           <Link.AppleZoom>
-            <Pressable style={s.fab}
+            <Pressable style={hasGlass ? s.fabHit : s.fab}
               accessibilityRole="button" accessibilityLabel="Compose" testID="compose">
-              <Icon name="pencil" size={20} color={c.onCoral} strokeWidth={2} />
-              <Text style={s.fabText}>Compose</Text>
+              {/* iOS 26: coral-tinted Liquid Glass, see-through enough to show the list
+                  under it. Dark mode tints more, so the navy label keeps 4.5:1 contrast.
+                  Elsewhere the solid coral button, with its shadow. */}
+              {hasGlass ? (
+                <Glass style={s.fabGlass} tint={`${c.coral}${c === dark ? 'cc' : '99'}`} interactive>{fabContent}</Glass>
+              ) : fabContent}
             </Pressable>
           </Link.AppleZoom>
         </Link>
@@ -395,15 +409,6 @@ const makeStyles = (c: Colors) => StyleSheet.create({
   search: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 999, paddingHorizontal: 14, height: 44 },
   avatarRing: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   searchInput: { flex: 1, color: c.ink, fontSize: 16, paddingVertical: 0 },
-  chips: { flexGrow: 0 },
-  chipsInner: { paddingHorizontal: 14, paddingBottom: 10, gap: 8 },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 36, borderRadius: 999 },
-  chipText: { color: c.ink2, fontWeight: '500', fontSize: 14 },
-  chipTextActive: { color: c.activeInk, fontWeight: '700' },
-  badge: { minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' },
-  badgeActive: { backgroundColor: c.coral },
-  badgeText: { fontSize: 11, fontWeight: '700', color: c.ink2 },
-  badgeTextActive: { color: c.onCoral },
   listHead: { backgroundColor: c.surface },
   titleRow: { flexDirection: 'row', alignItems: 'baseline', gap: 10, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 8 },
   title: { fontSize: 24, fontWeight: '800', color: c.ink, letterSpacing: -0.3, flexShrink: 1 },
@@ -415,5 +420,7 @@ const makeStyles = (c: Colors) => StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: c.coral, borderRadius: 18,
     paddingHorizontal: 20, height: 56, elevation: 4, shadowColor: '#000', shadowOpacity: 0.22, shadowRadius: 10, shadowOffset: { width: 0, height: 4 },
   },
+  fabHit: { borderRadius: 28 },
+  fabGlass: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 28, paddingHorizontal: 22, height: 56 },
   fabText: { color: c.onCoral, fontWeight: '700', fontSize: 16 },
 })
