@@ -7,7 +7,7 @@
     "orientation": "portrait",
     "icon": "./assets/brand-icon.png",
     "userInterfaceStyle": "automatic",
-    "primaryColor": "#c9354e",
+    "primaryColor": "#f5836b",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.thebrilliantideas.mail",
@@ -16,7 +16,7 @@
     "android": {
       "package": "com.thebrilliantideas.mail",
       "adaptiveIcon": {
-        "backgroundColor": "#C9354E",
+        "backgroundColor": "#1D2238",
         "foregroundImage": "./assets/brand-adaptive.png"
       },
       "allowBackup": false,

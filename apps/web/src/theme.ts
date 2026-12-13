@@ -38,7 +38,7 @@ export function setThemePref(pref: ThemePref) {
 export function applyTheme() {
   const dark = isDark(themePref())
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#151518' : '#c9354e')
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#121726' : '#fbf6f1')
   listeners.forEach((l) => l())
 }
 

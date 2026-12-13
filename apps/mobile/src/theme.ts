@@ -1,23 +1,27 @@
 import { useMemo } from 'react'
 import { useColorScheme } from 'react-native'
 
-// Brand tokens shared with the web app (thebrilliantideas.com). Light and dark
-// palettes have the same keys; the app follows the phone's appearance setting.
+// Brand tokens shared with the web app (apps/web/src/index.css). Coral is the
+// logo mark, navy the wordmark. White text on coral fails contrast (2.5:1), so
+// coral buttons carry navy text. Light is warm paper, dark is midnight navy;
+// both palettes have the same keys and the app follows the phone's setting.
 export const light = {
-  crimson: '#c9354e',
-  crimsonDark: '#a62b44',
+  coral: '#f5836b',
+  navy: '#1d2238',
+  onCoral: '#1d2238',
   blue: '#2e5eaa',
-  blueDark: '#243b7a',
   gold: '#f2b705',
-  ink: '#1b1c20',
-  ink2: '#16222c',
-  paper: '#fbf9f5',
+  ink: '#1d2238',
+  ink2: '#2a3050',
+  paper: '#fbf6f1',
   surface: '#ffffff',
-  sand: '#f5f2ec',
-  line: '#e7e2d8',
-  muted: '#6b6a66',
-  link: '#2e5eaa',
-  activeBg: '#f6dde2',
+  sand: '#f4ece4',
+  line: '#e6ddd3',
+  muted: '#5f6374',
+  link: '#b8472f',
+  focus: '#f5836b',
+  activeBg: '#fbe1d8',
+  activeInk: '#a23e28',
   dangerBg: '#fbeaec',
   dangerInk: '#a62b44',
   warnBg: '#fff4ea',
@@ -30,15 +34,16 @@ export type Colors = typeof light
 
 export const dark: Colors = {
   ...light,
-  ink: '#ecebe7',
-  ink2: '#d9dce0',
-  paper: '#151518',
-  surface: '#1c1d21',
-  sand: '#26272c',
-  line: '#34353b',
-  muted: '#9d9b95',
-  link: '#8fb1ee',
-  activeBg: '#47222b',
+  ink: '#eef0f5',
+  ink2: '#d9dce6',
+  paper: '#121726',
+  surface: '#1a2034',
+  sand: '#242c45',
+  line: '#2c3352',
+  muted: '#9aa0b4',
+  link: '#f5836b',
+  activeBg: '#3d2a30',
+  activeInk: '#ffffff',
   dangerBg: '#3b1d24',
   dangerInk: '#f28c9e',
   warnBg: '#3a2a19',

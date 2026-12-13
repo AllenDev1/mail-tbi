@@ -38,7 +38,7 @@ export default function App() {
   }, [])
 
   let body
-  if (me === undefined) body = <ActivityIndicator style={{ flex: 1 }} color={colors.crimson} />
+  if (me === undefined) body = <ActivityIndicator style={{ flex: 1 }} color={colors.coral} />
   else if (me === null) body = <LoginScreen onSignedIn={setMe} />
   else if (screen.name === 'thread') {
     body = <ThreadScreen threadId={screen.threadId} mailbox={screen.mailbox} me={me}

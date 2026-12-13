@@ -24,6 +24,12 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
   // Set after a correct password when the account uses two-step sign-in.
   const [challenge, setChallenge] = useState('')
   const [code, setCode] = useState('')
+  const [focused, setFocused] = useState('')
+  const field = (name: string) => ({
+    style: [s.input, focused === name && s.inputFocused],
+    onFocus: () => setFocused(name),
+    onBlur: () => setFocused((f) => (f === name ? '' : f)),
+  })
 
   async function submit() {
     setBusy(true)
@@ -47,35 +53,46 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
 
   return (
     <KeyboardAvoidingView style={s.login} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Image source={require('../assets/brand-icon.png')} style={s.logo} />
-      <Text style={s.h1}>Sign in to Mail</Text>
+      <Image source={require('../assets/logo-mark.png')} style={s.logo} resizeMode="contain" accessibilityIgnoresInvertColors />
+      <View style={s.loginHead}>
+        <Text style={s.h1} accessibilityRole="header">Sign in to Mail</Text>
+        <Text style={s.lead}>
+          {challenge
+            ? 'Enter the 6-digit code from your authenticator app, or one of your recovery codes.'
+            : 'Use your company email address and password.'}
+        </Text>
+      </View>
       {challenge ? (
-        <>
-          <Text style={s.muted}>Enter the 6-digit code from your authenticator app, or one of your recovery codes.</Text>
-          <TextInput placeholderTextColor={c.muted} style={s.input} placeholder="123456" autoFocus keyboardType="number-pad" autoComplete="one-time-code"
-            textContentType="oneTimeCode" value={code} onChangeText={setCode} onSubmitEditing={submit} />
-        </>
+        <View style={s.label}>
+          <Text style={s.labelText}>Code</Text>
+          <TextInput {...field('code')} placeholderTextColor={c.muted} placeholder="123456" autoFocus keyboardType="number-pad" autoComplete="one-time-code"
+            textContentType="oneTimeCode" accessibilityLabel="Code" value={code} onChangeText={setCode} onSubmitEditing={submit} />
+        </View>
       ) : (
-        <>
-          <Text style={s.muted}>Use your company email address and password.</Text>
-          <TextInput placeholderTextColor={c.muted} style={s.input} placeholder="you@thebrilliantideas.com" autoCapitalize="none" autoComplete="email"
-            keyboardType="email-address" textContentType="username" value={email} onChangeText={setEmail} />
-          <TextInput placeholderTextColor={c.muted} style={s.input} placeholder="Password" secureTextEntry textContentType="password"
-            value={password} onChangeText={setPassword} onSubmitEditing={submit} />
-        </>
+        <View style={{ gap: 16 }}>
+          <View style={s.label}>
+            <Text style={s.labelText}>Work email</Text>
+            <TextInput {...field('email')} placeholderTextColor={c.muted} placeholder="you@thebrilliantideas.com" autoCapitalize="none" autoComplete="email"
+              keyboardType="email-address" textContentType="username" accessibilityLabel="Work email" value={email} onChangeText={setEmail} />
+          </View>
+          <View style={s.label}>
+            <Text style={s.labelText}>Password</Text>
+            <TextInput {...field('password')} placeholderTextColor={c.muted} placeholder="Password" secureTextEntry textContentType="password"
+              accessibilityLabel="Password" value={password} onChangeText={setPassword} onSubmitEditing={submit} />
+          </View>
+        </View>
       )}
       {!!error && <Text style={s.error}>{error}</Text>}
-      <Pressable style={[s.btn, busy && { opacity: 0.6 }]} disabled={busy} onPress={submit}>
+      <Pressable style={({ pressed }) => [s.btn, s.loginBtn, pressed && s.btnPressed, busy && { opacity: 0.6 }]} disabled={busy} onPress={submit}
+        accessibilityRole="button">
         <Text style={s.btnText}>{busy ? 'Signing in…' : challenge ? 'Verify' : 'Sign in'}</Text>
       </Pressable>
       {!!challenge && (
-        <Pressable onPress={() => { setChallenge(''); setCode(''); setError('') }} hitSlop={10}>
-          <Text style={[s.muted, { textAlign: 'center', marginTop: 14 }]}>Start over</Text>
+        <Pressable onPress={() => { setChallenge(''); setCode(''); setError('') }} hitSlop={10} accessibilityRole="button">
+          <Text style={[s.muted, { textAlign: 'center' }]}>Start over</Text>
         </Pressable>
       )}
-      <Text style={[s.muted, { textAlign: 'center', marginTop: 16, fontSize: 12 }]}>
-        Private company system. Your mail stays on company servers.
-      </Text>
+      <Text style={s.fine}>Private company system. Your mail stays on company servers.</Text>
     </KeyboardAvoidingView>
   )
 }
@@ -118,7 +135,7 @@ export function ListScreen({ me, tick, onOpen, onCompose, onSignOut }: {
   return (
     <View style={s.fill}>
       <View style={s.header}>
-        <Image source={require('../assets/brand-icon.png')} style={s.smallLogo} />
+        <Image source={require('../assets/logo-mark.png')} style={s.smallLogo} resizeMode="contain" />
         <TextInput placeholderTextColor={c.muted} style={s.search} placeholder="Search mail" value={query} onChangeText={setQuery}
           returnKeyType="search" onSubmitEditing={load} clearButtonMode="while-editing" />
         <Pressable onPress={() => Alert.alert(me.displayName || me.login, me.login, [
@@ -150,8 +167,8 @@ export function ListScreen({ me, tick, onOpen, onCompose, onSignOut }: {
           const outgoing = current?.role === 'sent' || current?.role === 'drafts'
           return (
             <Pressable style={s.row} onPress={() => onOpen(e.threadId, current)}>
-              <View style={[s.avatar, { backgroundColor: unread ? c.blue : c.line }]}>
-                <Text style={s.avatarText}>{displayName((outgoing ? e.to : e.from)?.[0])[0]?.toUpperCase()}</Text>
+              <View style={[s.avatar, !unread && s.avatarRead]}>
+                <Text style={[s.avatarText, !unread && s.avatarTextRead]}>{displayName((outgoing ? e.to : e.from)?.[0])[0]?.toUpperCase()}</Text>
               </View>
               <View style={{ flex: 1 }}>
                 <View style={s.rowTop}>
@@ -216,7 +233,7 @@ export function ThreadScreen({ threadId, mailbox, me, onBack, onReply }: {
         <Pressable onPress={() => act((ids) => mail.trash(ids))} hitSlop={8}><Text style={[s.toolText, { color: c.dangerInk }]}>Delete</Text></Pressable>
       </View>
       {!!error && <Text style={[s.error, { padding: 12 }]}>{error}</Text>}
-      {!emails ? <ActivityIndicator style={{ marginTop: 40 }} color={c.crimson} /> : (
+      {!emails ? <ActivityIndicator style={{ marginTop: 40 }} color={c.coral} /> : (
         <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 60 }}>
           <Text style={s.threadSubject}>{emails[emails.length - 1]?.subject || '(no subject)'}</Text>
           {emails.map((e) => {
@@ -317,33 +334,43 @@ export function ComposeScreen({ init, me, onClose }: { init: ComposeInit; me: Me
 
 const makeStyles = (c: Colors) => StyleSheet.create({
   fill: { flex: 1, backgroundColor: c.surface },
-  login: { flex: 1, justifyContent: 'center', padding: 28, backgroundColor: c.paper, gap: 12 },
-  logo: { width: 56, height: 56, borderRadius: 12, marginBottom: 8 },
-  smallLogo: { width: 30, height: 30, borderRadius: 7 },
-  h1: { fontSize: 28, fontWeight: '700', color: c.ink },
+  login: { flex: 1, justifyContent: 'center', paddingHorizontal: 28, backgroundColor: c.paper, gap: 24 },
+  logo: { width: 60, height: 72 },
+  loginHead: { gap: 8 },
+  lead: { fontSize: 15, lineHeight: 21, color: c.muted },
+  label: { gap: 8 },
+  labelText: { fontSize: 13, fontWeight: '600', color: c.muted },
+  fine: { color: c.muted, fontSize: 12, textAlign: 'center' },
+  smallLogo: { width: 26, height: 31 },
+  h1: { fontSize: 30, lineHeight: 36, fontWeight: '700', color: c.ink, letterSpacing: -0.4 },
   muted: { color: c.muted },
   error: { color: c.dangerInk },
   ink: { color: c.ink },
   bold: { fontWeight: '700' },
-  input: { backgroundColor: c.surface, color: c.ink, borderWidth: 1, borderColor: c.line, borderRadius: 10, padding: 14, fontSize: 16 },
-  btn: { backgroundColor: c.crimson, borderRadius: 999, paddingVertical: 14, alignItems: 'center', marginTop: 6 },
-  btnText: { color: c.white, fontWeight: '700', fontSize: 16 },
+  input: { backgroundColor: c.surface, color: c.ink, borderWidth: 1, borderColor: c.line, borderRadius: 12, paddingHorizontal: 16, height: 52, fontSize: 16 },
+  inputFocused: { borderColor: c.focus, borderWidth: 1.5 },
+  btn: { backgroundColor: c.coral, borderRadius: 999, paddingVertical: 14, alignItems: 'center', marginTop: 6 },
+  loginBtn: { borderRadius: 14, height: 54, paddingVertical: 0, justifyContent: 'center', marginTop: 0 },
+  btnPressed: { opacity: 0.85 },
+  btnText: { color: c.onCoral, fontWeight: '700', fontSize: 17 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: c.paper },
   search: { flex: 1, backgroundColor: c.sand, color: c.ink, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 10, fontSize: 15 },
-  avatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: c.blue, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { color: c.white, fontWeight: '700' },
+  avatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: c.coral, alignItems: 'center', justifyContent: 'center' },
+  avatarRead: { backgroundColor: c.sand },
+  avatarText: { color: c.onCoral, fontWeight: '700' },
+  avatarTextRead: { color: c.muted },
   chips: { flexGrow: 0, backgroundColor: c.paper, paddingBottom: 8 },
   chip: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, backgroundColor: c.sand },
   chipActive: { backgroundColor: c.activeBg },
   chipText: { color: c.ink2, fontWeight: '500' },
-  chipTextActive: { color: c.dangerInk, fontWeight: '700' },
+  chipTextActive: { color: c.activeInk, fontWeight: '700' },
   row: { flexDirection: 'row', gap: 12, padding: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line, alignItems: 'center' },
   rowTop: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
   who: { flex: 1, fontSize: 15, color: c.ink },
   date: { fontSize: 12, color: c.muted },
   subject: { fontSize: 14, color: c.ink },
-  fab: { position: 'absolute', right: 18, bottom: 24, backgroundColor: c.crimson, borderRadius: 18, paddingHorizontal: 20, paddingVertical: 14, elevation: 4, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
-  fabText: { color: c.white, fontWeight: '700', fontSize: 15 },
+  fab: { position: 'absolute', right: 18, bottom: 24, backgroundColor: c.coral, borderRadius: 18, paddingHorizontal: 20, paddingVertical: 14, elevation: 4, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
+  fabText: { color: c.onCoral, fontWeight: '700', fontSize: 15 },
   toolbar: { flexDirection: 'row', alignItems: 'center', gap: 18, paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line },
   toolText: { color: c.link, fontWeight: '600', fontSize: 15 },
   threadSubject: { fontSize: 22, fontWeight: '700', color: c.ink, marginBottom: 12 },

@@ -45,7 +45,7 @@ export function Login({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
   return (
     <div className="login">
       <div className="login-art" aria-hidden="true">
-        <img src="/white-logo.webp" alt="" width={44} height={53} />
+        <img src="/logo-mark.webp" alt="" width={60} height={72} />
         <p className="login-tagline">Brilliant ideas,<br />quietly crafted.</p>
       </div>
       <form className="login-card" onSubmit={submit}>

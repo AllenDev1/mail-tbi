@@ -1,32 +1,36 @@
 /* The Brilliant Ideas — Mail. Brand tokens taken from thebrilliantideas.com. */
-/* Brand colours: the same in light and dark. */
+/* Brand colours from the logo: coral mark, navy wordmark. The same in light and dark.
+   White text on coral fails contrast (2.5:1), so coral buttons carry navy text. */
 :root {
-  --crimson: #c9354e;
-  --crimson-dark: #a62b44;
+  --coral: #f5836b;
+  --coral-hover: #ee7156;
+  --coral-ink: #b8472f; /* coral dark enough for text on light backgrounds */
+  --navy: #1d2238;
   --blue: #2e5eaa;
   --blue-dark: #243b7a;
   --gold: #f2b705;
-  --navy: #16222c;
 
-  /* Semantic colours: these change with the theme. */
-  --ink: #1b1c20;
-  --ink-2: #16222c;
-  --muted: #6b6a66;
-  --paper: #fbf9f5;
+  /* Semantic colours: these change with the theme. Light is warm paper. */
+  --ink: #1d2238;
+  --ink-2: #2a3050;
+  --muted: #5f6374;
+  --paper: #fbf6f1;
   --surface: #fff;
   --raised: #fff;
   --popup: #fff;
   --popup-border: transparent;
-  --sand: #f5f2ec;
-  --line: #e7e2d8;
-  --line-soft: #f1eee8;
-  --hover: #f0ece4;
+  --sand: #f4ece4;
+  --line: #e6ddd3;
+  --line-soft: #f0e9e1;
+  --hover: #efe6dc;
   --select: #e8eef8;
-  --active-bg: #f6dde2;
-  --active-ink: #a62b44;
-  --active-icon: #a62b44;
-  --link: #2e5eaa;
-  --chrome: #16222c;
+  --active-bg: #fbe1d8;
+  --active-ink: #a23e28;
+  --active-icon: #b8472f;
+  --link: #b8472f;
+  --focus: #f5836b;
+  --chrome: #1d2238;
+  --login-art: #121726;
   --danger-bg: #fbeaec;
   --danger-ink: #a62b44;
   --warn-bg: #fff4ea;
@@ -54,24 +58,26 @@
 
 /* ---- dark theme (theme.ts sets data-theme from the person's choice or the system setting) */
 :root[data-theme='dark'] {
-  --ink: #ecebe7;
-  --ink-2: #d9dce0;
-  --muted: #9d9b95;
-  --paper: #151518;
-  --surface: #1c1d21;
-  --raised: #2a2b31;
-  --popup: #232429;
-  --popup-border: #4a4b53;
-  --sand: #26272c;
-  --line: #34353b;
-  --line-soft: #26272b;
-  --hover: #2e2f35;
-  --select: #1f2d45;
-  --active-bg: #303137;
+  /* Dark is midnight navy. */
+  --ink: #eef0f5;
+  --ink-2: #d9dce6;
+  --muted: #9aa0b4;
+  --paper: #121726;
+  --surface: #1a2034;
+  --raised: #242c45;
+  --popup: #1d2439;
+  --popup-border: #3a4361;
+  --sand: #242c45;
+  --line: #2c3352;
+  --line-soft: #1f2538;
+  --hover: #29314d;
+  --select: #1f2d4d;
+  --active-bg: #3d2a30;
   --active-ink: #fff;
-  --active-icon: #f0788c;
-  --link: #8fb1ee;
-  --chrome: #2b3643;
+  --active-icon: #f5836b;
+  --link: #f5836b;
+  --chrome: #262e48;
+  --login-art: #0b0f1a;
   --danger-bg: #3b1d24;
   --danger-ink: #f28c9e;
   --warn-bg: #3a2a19;
@@ -81,13 +87,13 @@
   --ok-ink: #7fcca3;
   --ok-text: #a8dcbf;
   --info-ink: #a3bff2;
-  --star-off: #66645e;
-  --dot-optional: #55544f;
+  --star-off: #5a6078;
+  --dot-optional: #4a5170;
   color-scheme: dark;
 }
 /* Before the script has set data-theme: avoid a white flash for people whose system is dark. */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) { --paper: #151518; color-scheme: dark; }
+  :root:not([data-theme]) { --paper: #121726; color-scheme: dark; }
 }
 
 * { box-sizing: border-box; }
@@ -101,7 +107,7 @@ input, select, textarea {
   font: inherit; color: inherit; background: var(--surface);
   border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; outline: none;
 }
-input:focus, select:focus, textarea:focus { border-color: var(--blue); box-shadow: 0 0 0 3px #2e5eaa22; }
+input:focus, select:focus, textarea:focus { border-color: var(--focus); box-shadow: 0 0 0 3px #f5836b33; }
 
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
@@ -118,8 +124,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--blue); box-shado
   background: var(--sand); color: var(--ink);
 }
 .btn:hover:not(:disabled) { background: var(--hover); }
-.btn.primary { background: var(--crimson); color: #fff; }
-.btn.primary:hover:not(:disabled) { background: var(--crimson-dark); }
+.btn.primary { background: var(--coral); color: var(--navy); }
+.btn.primary:hover:not(:disabled) { background: var(--coral-hover); }
 .btn.ghost { background: transparent; border-color: var(--line); }
 .btn.ghost.danger, .link.danger { color: var(--danger-ink); }
 .btn.wide { width: 100%; justify-content: center; padding: 11px; }
@@ -147,8 +153,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--blue); box-shado
 
 .login { min-height: 100vh; display: grid; grid-template-columns: 1.1fr 1fr; }
 .login-art {
-  background: linear-gradient(160deg, var(--navy) 0%, var(--blue-dark) 55%, var(--crimson-dark) 130%);
-  color: #fff; padding: 48px; display: flex; flex-direction: column; justify-content: space-between;
+  background: var(--login-art);
+  color: #eef0f5; padding: 48px; display: flex; flex-direction: column; justify-content: space-between;
 }
 .login-tagline { font-family: var(--serif); font-size: 44px; line-height: 1.1; margin: 0; font-weight: 500; }
 .login-card {
@@ -184,7 +190,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--blue); box-shado
 .me-text small { color: var(--muted); }
 .avatar {
   width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0;
-  background: var(--blue); color: #fff; font-weight: 700;
+  background: var(--coral); color: var(--navy); font-weight: 700;
 }
 
 .sidebar { grid-area: side; padding: 8px 12px 16px 8px; display: flex; flex-direction: column; overflow-y: auto; }
@@ -285,7 +291,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--blue); box-shado
   display: flex; align-items: center; gap: 8px; padding: 10px 14px; color: var(--ink-2); font-weight: 600;
   border-bottom: 3px solid transparent;
 }
-.admin .tabs a.active { color: var(--danger-ink); border-color: var(--crimson); }
+.admin .tabs a.active { color: var(--active-icon); border-color: var(--coral); }
 .admin-body { padding: 20px 24px 60px; overflow-y: auto; flex: 1; }
 .admin-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .admin-head h2 { font-size: 22px; flex: 1; }
@@ -335,13 +341,13 @@ input:focus, select:focus, textarea:focus { border-color: var(--blue); box-shado
 .dns td:last-child { white-space: pre-wrap; word-break: break-all; max-width: 260px; color: var(--muted); }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #ccc; margin-top: 4px; }
 .dot.ok { background: var(--ok-ink); }
-.dot.missing, .dot.mismatch { background: var(--crimson); }
+.dot.missing, .dot.mismatch { background: var(--danger-ink); }
 .dot.optional { background: var(--dot-optional); }
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .stats div { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; display: grid; }
 .stats b { font-size: 26px; font-family: var(--serif); }
 .stats span { color: var(--muted); font-size: 12px; }
-.stats .bad b { color: var(--crimson); }
+.stats .bad b { color: var(--danger-ink); }
 
 /* ---- narrow screens: hide the sidebar, keep the list usable */
 @media (max-width: 860px) {
@@ -374,6 +380,6 @@ input:focus, select:focus, textarea:focus { border-color: var(--blue); box-shado
   display: flex; align-items: flex-start; gap: 10px; padding: 12px 10px 12px 16px; border-radius: 10px;
   background: var(--chrome); color: #fff; box-shadow: 0 8px 30px #0000003d; border: 1px solid var(--popup-border);
 }
-.toast.error { background: var(--crimson-dark); }
+.toast.error { background: #a62b44; }
 .toast ul { margin: 6px 0; padding-left: 18px; }
 .toast small { opacity: .85; }
