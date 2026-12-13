@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   images:
-    name: Images pinned and buildable
+    name: Images and scripts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,6 +27,8 @@ jobs:
             echo "$bad"
             exit 1
           fi
+      - name: ShellCheck the operations scripts
+        run: shellcheck -S warning scripts/*.sh
       - name: Build the Nginx image (web app included)
         run: docker build -f deploy/nginx/Dockerfile -t tbi-nginx .
       - name: Build the API image

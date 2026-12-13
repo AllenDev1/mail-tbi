@@ -88,12 +88,15 @@ Step 3 is safe to re-run. It:
 docker compose up -d --build
 ```
 
-6. Add the scheduled jobs to the host crontab (`crontab -e`):
+6. Set up monitoring ([Monitoring and alerts](#monitoring-and-alerts)), then add the scheduled jobs to the host crontab (`crontab -e`). Each runs through `monitor.sh`, which reports it to Healthchecks:
 
 ```
-17 3 * * * /opt/tbi-mail/scripts/renew-certs.sh
-41 2 * * * /opt/tbi-mail/scripts/backup.sh
+17 3 * * *   /opt/tbi-mail/scripts/monitor.sh certs  /opt/tbi-mail/scripts/renew-certs.sh
+41 2 * * *   /opt/tbi-mail/scripts/monitor.sh backup /opt/tbi-mail/scripts/backup.sh
+*/5 * * * *  /opt/tbi-mail/scripts/monitor.sh health /opt/tbi-mail/scripts/health.sh
 ```
+
+The scripts need `bash`, `curl` and `openssl` on the host (all three come with Debian and Ubuntu).
 
 Open `https://mail.thebrilliantideas.com` and sign in. Then open **Account security** (click your name):
 
@@ -157,6 +160,34 @@ only at cut-over.
 | Change `STALWART_SERVICE_SECRET` | Avoid it: everyone's two-step sign-in has to be set up again (they get in with a recovery code, turn it off and on). If you must, re-run provisioning as above and update the offline copy. |
 | Stalwart web admin | `ssh -L 8080:localhost:8080 server`, then open http://localhost:8080 |
 
+### Monitoring and alerts
+
+A server cannot report its own outage, so the alerts come from outside: [Healthchecks.io](https://healthchecks.io)
+(free for up to 20 checks). Each scheduled job reports to it when it ends. Healthchecks emails you
+when a job fails, and also when a job does not report on time: the server is down, Docker or cron
+stopped, or the network is cut.
+
+| Check | Job | What fails it |
+|---|---|---|
+| `health` | `health.sh`, every 5 minutes | Disk over 85% full (system or Docker's volumes), a container not running, HTTPS or the API (with its database) not answering, SMTP 25 or 587 not answering, a certificate on 443, 25, 465 or 993 expiring within 14 days. Silence means the server is down. |
+| `backup` | `backup.sh`, nightly | A database dump that fails or is stored empty. Old backups are then kept, not rotated away. |
+| `certs` | `renew-certs.sh`, daily | A failed certificate renewal. |
+
+Set it up once:
+
+1. Create a Healthchecks.io account with an email address **outside** the company domains (a
+   personal address), so alerts still arrive when this server is down. That address receives the alerts.
+2. In the project's **Settings**, create a **ping key**. Put the project's ping URL in `.env`:
+   `MONITOR_PING_URL=https://hc-ping.com/<ping-key>`. Keep it private.
+3. Add the crontab lines (section 4). Each check is created on its first ping.
+4. Once they appear on the dashboard, set each check's **period** and **grace time**:
+   `health` 5 minutes and 10 minutes; `backup` and `certs` 1 day and 2 hours.
+5. Test the alert: `scripts/monitor.sh alert-test false` must send you an email within a minute.
+   Then delete the `alert-test` check.
+
+Run any check by hand: `scripts/health.sh` prints each result. The thresholds are
+`DISK_ALERT_PERCENT` and `CERT_ALERT_DAYS` in `.env`.
+
 ## 7. Disaster recovery
 
 Use this when the server is lost. Mail bodies and the nightly database backups are in R2,
@@ -190,7 +221,7 @@ window is too long.
    ```
 
 4. Empty `STALWART_RECOVERY_ADMIN=` and run `docker compose up -d --build`.
-5. Add the crontab lines from section 4, then run the smoke test (section 8).
+5. Add the crontab lines from section 4 (with the same `MONITOR_PING_URL`), then run the smoke test (section 8).
 
 Accounts, passwords, DKIM keys, domains and all mail up to the backup come back as they
 were. Mail apps reconnect without changes. Web and phone sessions from before the backup
@@ -231,6 +262,7 @@ These cannot be checked on a development machine:
 4. **Restore drill:** restore last night's backup into a scratch server using only the offline copy of the keys, with `tests/restore-drill.ts` (section 7).
 5. **Client addresses:** sign in to IMAP from a phone on mobile data (IPv4 and, if the server has it, IPv6) with a wrong password, and check that `docker compose logs stalwart` shows the phone's real public IP, not `10.250.0.1`. If it shows the gateway, `userland-proxy` is still on (see section 1).
 6. **Two-step sign-in:** with it turned on for a test account, IMAP login with that account's password must fail from outside.
+7. **Alerts:** run `docker compose stop api`. Within about 15 minutes Healthchecks must email you that `health` is down. Run `docker compose start api` and check the recovery email.
 
 ## 9. Dress rehearsal on a workstation
 
@@ -256,8 +288,9 @@ on `127.0.0.1` only (3025, 3465, 3587, 3993, 3190, 3080 for Stalwart; 3081 and 3
    ```
 
 3. Run the smoke test with `BASE_URL=https://127.0.0.1:3443 HTTP_URL=http://127.0.0.1:3081 MAIL_HOST=mail.rehearsal.test CONNECT_HOST=127.0.0.1 SMTP_PORT=3025 IMAP_PORT=3993 SUBMISSION_PORT=3587 SMTPS_PORT=3465 INSECURE_TLS=1`.
-4. Run `backup.sh` and the restore drill (section 7) into a second project. Check that the fake R2 holds only ciphertext: every object starts with `RCLONE`.
-5. Remove it all: `docker compose down -v`, then delete `deploy/.env`.
+4. Run `HEALTH_INSECURE_TLS=1 CERT_ALERT_DAYS=3 scripts/health.sh`: every line must be `ok` (Pebble's certificates last 6 days, and its CA is not trusted).
+5. Run `backup.sh` and the restore drill (section 7) into a second project. Check that the fake R2 holds only ciphertext: every object starts with `RCLONE`.
+6. Remove it all: `docker compose down -v`, then delete `deploy/.env`.
 
 On Windows (Git Bash) also set `MSYS_NO_PATHCONV=1`, so container paths such as `/var/www/acme`
 are not rewritten, and `BUILDX_BAKE_ENTITLEMENTS_FS=0` if `docker compose build` asks for

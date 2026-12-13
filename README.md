@@ -25,6 +25,7 @@ docs            Architecture, deployment, migration from Zoho
 - Two-step sign-in (required for admins), self-service password change, session limits and "sign out everywhere".
 - App passwords for Outlook, Apple Mail, Thunderbird and phone mail apps, so these work with two-step sign-in on.
 - Message bodies encrypted with company-held keys before they reach Cloudflare R2. Nightly encrypted database backups.
+- Monitoring through Healthchecks.io: failed or missing backups and certificate renewals, disk space, containers, HTTPS and mail ports, certificate expiry, and the server going silent.
 - iOS and Android app (Expo), run in simulators only so far.
 
 **Verified in a production dress rehearsal** (the production Compose file on a workstation, with a fake R2 and a test certificate authority):
@@ -41,12 +42,12 @@ See [DEPLOYMENT.md](docs/DEPLOYMENT.md) sections 7 to 9.
 - **No production server yet.** The first install, the pre-live tests (deliverability, R2 speed, memory, real client IPs) and a restore drill on the real server are still ahead ([DEPLOYMENT.md](docs/DEPLOYMENT.md)).
 - **No domain has moved from Zoho** ([MIGRATION.md](docs/MIGRATION.md)).
 - **Mobile:** no store builds yet (needs Apple and Google developer accounts), and no push notifications.
-- **Operations:** no monitoring or alerts yet (disk, certificate, backup failures).
 - **Not built:** calendar and contacts screens. Stalwart already serves CalDAV and CardDAV.
 
 **Decided:**
 
 - Database backups stay nightly. If the server is lost, up to a day of mail received since the last backup can be lost.
+- Alerts go through Healthchecks.io to a personal email address outside the company domains, so they still arrive when this server is down.
 - Every container image is pinned to a version and digest. Dependabot proposes updates, and GitHub Actions tests each one: Go tests, type checks, the web build, image builds and the end-to-end test against the dev stack.
 - Stalwart v1.2.4 is not affected by CVE-2026-81036, the OAuth redirect flaw in Stalwart 0.x up to 0.16.19. Every 1.x release only redirects to a client's registered address.
 

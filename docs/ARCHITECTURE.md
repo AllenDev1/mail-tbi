@@ -125,7 +125,7 @@ Both are normal for a spam filter. To disable either, change it in Stalwart's ad
 See also the project status in the [README](../README.md#status-december-2026).
 
 - Mail that arrives between the last database backup and the loss of the server is lost: its encrypted bodies are in R2, but the index that points to them is not. Back up more often than nightly to shrink that window.
-- No monitoring or alerts yet (disk space, certificate expiry, failed backups).
+- Monitoring does not cover the mail queue or deliverability (a message stuck in the queue, or the server's IP on a blocklist).
 - Push notifications on mobile are not built yet. The app refreshes every 60 seconds while open and when it returns to the foreground.
 - Attachments can be read and sent on the web. Mobile lists them and sends them to the web app.
 - Calendar and contacts: Stalwart already supports CalDAV and CardDAV, but there is no UI for them yet.

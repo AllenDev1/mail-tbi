@@ -23,7 +23,7 @@
 | `apps/web/src/components` | `Login`, `MailApp` (layout), `MessageList`, `Reader`, `HtmlFrame` (safe HTML rendering), `Compose`, `Admin` |
 | `apps/mobile` | `App.tsx` (navigation and refresh), `src/screens.tsx`, `src/api.ts` (secure token storage), `src/theme.ts` |
 | `deploy/` | Compose files (production and development), Nginx, Postgres init, Stalwart `config.json`; `rehearsal/` holds the dress-rehearsal override (fake R2, test CA) |
-| `scripts/` | `dev-up.sh`, `renew-certs.sh`, `backup.sh`, `migrate-mailbox.sh` |
+| `scripts/` | `dev-up.sh`, `renew-certs.sh`, `backup.sh`, `health.sh`, `monitor.sh` (reports a job to Healthchecks), `migrate-mailbox.sh` |
 | `tests/` | `e2e.ts` (end-to-end checks, including the DNS flows), `seed.ts` (demo data), `fake-cloudflare.mjs` (in-memory Cloudflare DNS API used by the dev stack), `smoke.ts` (checks an installed server from outside), `restore-drill.ts` (proves a backup restores), `totp.ts` (code generator for tests) |
 
 ## HTTP API
