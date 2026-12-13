@@ -16,6 +16,8 @@ import { ActionSheet, type SheetOption } from '../components/ActionSheet'
 import { Icon } from '../components/Icon'
 import { IconButton, Notice } from '../components/ui'
 import { alert } from '../components/Dialog'
+import { RecipientField, recipientsFrom, recipientsText, type Recipients } from '../components/RecipientField'
+import { cachedPeople, loadPeople } from '../lib/people'
 
 type Item = OutgoingAttachment & { key: string; uploading?: boolean }
 
@@ -27,9 +29,11 @@ export default function ComposeScreen() {
   const [init] = useState(composeInit)
   const [identities, setIdentities] = useState<Identity[]>([])
   const [from, setFrom] = useState(init.from ?? me.login)
-  const [to, setTo] = useState(init.to ?? '')
-  const [cc, setCc] = useState(init.cc ?? '')
-  const [bcc, setBcc] = useState('')
+  const [to, setTo] = useState(() => recipientsFrom(init.to))
+  const [cc, setCc] = useState(() => recipientsFrom(init.cc))
+  const [bcc, setBcc] = useState<Recipients>(() => recipientsFrom())
+  // People from recent mail, suggested in To, Cc and Bcc. The last list shows at once.
+  const [people, setPeople] = useState(() => cachedPeople(me))
   const [showCc, setShowCc] = useState(!!init.cc)
   const [showBcc, setShowBcc] = useState(false)
   const [subject, setSubject] = useState(init.subject ?? '')
@@ -57,6 +61,8 @@ export default function ComposeScreen() {
     }).catch(() => {})
   }, [init.text])
 
+  useEffect(() => { loadPeople(me).then(setPeople).catch(() => {}) }, [me])
+
   // A reply starts in the message body, above the quote.
   useEffect(() => {
     if (!init.to) return
@@ -67,7 +73,9 @@ export default function ComposeScreen() {
     return () => clearTimeout(t)
   }, [init.to])
 
-  const dirty = !sent && (to !== (init.to ?? '') || cc !== (init.cc ?? '') || !!bcc || subject !== (init.subject ?? '')
+  const [initTo] = useState(() => recipientsText(recipientsFrom(init.to)))
+  const [initCc] = useState(() => recipientsText(recipientsFrom(init.cc)))
+  const dirty = !sent && (recipientsText(to) !== initTo || recipientsText(cc) !== initCc || !!recipientsText(bcc) || subject !== (init.subject ?? '')
     || text !== startText || files.length !== (init.attachments?.length ?? 0))
 
   // Swipe down, Cancel and the Android back button all ask before a draft is lost.
@@ -119,7 +127,7 @@ export default function ComposeScreen() {
   }
 
   async function send() {
-    const t = parseAddressList(to), cP = parseAddressList(cc), b = parseAddressList(bcc)
+    const t = parseAddressList(recipientsText(to)), cP = parseAddressList(recipientsText(cc)), b = parseAddressList(recipientsText(bcc))
     const invalid = [...t.invalid, ...cP.invalid, ...b.invalid]
     if (invalid.length) return setError(`Check these addresses: ${invalid.join(', ')}`)
     if (!t.valid.length && !cP.valid.length && !b.valid.length) return setError('Add at least one recipient.')
@@ -157,7 +165,18 @@ export default function ComposeScreen() {
     }
   }
 
-  const fieldProps = { placeholderTextColor: c.muted, autoCapitalize: 'none', autoCorrect: false, keyboardType: 'email-address', autoComplete: 'email', textContentType: 'emailAddress' } as const
+  // A chip moved from one line to another, from its menu; the line it goes to opens.
+  const lines = { To: [to, setTo], Cc: [cc, setCc], Bcc: [bcc, setBcc] } as const
+  const moveTo = (...names: (keyof typeof lines)[]) => names.map((n) => ({
+    label: `Move to ${n}`,
+    onMove: (item: string) => {
+      const [, setLine] = lines[n]
+      setLine((cur) => ({ ...cur, items: [...cur.items, item] }))
+      if (n === 'Cc') setShowCc(true)
+      if (n === 'Bcc') setShowBcc(true)
+    },
+  }))
+  const recipientProps = { people, domains: me.domains, onNotify: notify }
 
   return (
     <KeyboardAvoidingView style={s.fill} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'ios' ? headerHeight : 0}>
@@ -213,29 +232,22 @@ export default function ComposeScreen() {
             </ScrollView>
           </View>
         )}
-        <View style={s.row}>
-          <Text style={s.rowLabel}>To</Text>
-          <TextInput {...fieldProps} style={s.input} value={to} onChangeText={setTo} autoFocus={!init.to} accessibilityLabel="To" testID="to" />
-          {!showCc && <Pressable onPress={() => setShowCc(true)} hitSlop={8}><Text style={s.toggle}>Cc</Text></Pressable>}
-          {!showBcc && <Pressable onPress={() => setShowBcc(true)} hitSlop={8}><Text style={s.toggle}>Bcc</Text></Pressable>}
-        </View>
+        <RecipientField {...recipientProps} label="To" value={to} onChange={setTo} autoFocus={!init.to} testID="to"
+          moveTo={moveTo('Cc', 'Bcc')} accessory={<>
+            {!showCc && <Pressable onPress={() => setShowCc(true)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Add Cc"><Text style={s.toggle}>Cc</Text></Pressable>}
+            {!showBcc && <Pressable onPress={() => setShowBcc(true)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Add Bcc"><Text style={s.toggle}>Bcc</Text></Pressable>}
+          </>} />
         {showCc && (
-          <View style={s.row}>
-            <Text style={s.rowLabel}>Cc</Text>
-            <TextInput {...fieldProps} style={s.input} value={cc} onChangeText={setCc} autoFocus={!init.cc} accessibilityLabel="Cc" />
-            <Pressable onPress={() => { setCc(''); setShowCc(false) }} hitSlop={8} style={s.removeRow} accessibilityRole="button" accessibilityLabel="Remove Cc">
+          <RecipientField {...recipientProps} label="Cc" value={cc} onChange={setCc} autoFocus={!init.cc} moveTo={moveTo('To', 'Bcc')} accessory={
+            <Pressable onPress={() => { setCc(recipientsFrom()); setShowCc(false) }} hitSlop={8} style={s.removeRow} accessibilityRole="button" accessibilityLabel="Remove Cc">
               <Icon name="close" size={18} color={c.muted} />
-            </Pressable>
-          </View>
+            </Pressable>} />
         )}
         {showBcc && (
-          <View style={s.row}>
-            <Text style={s.rowLabel}>Bcc</Text>
-            <TextInput {...fieldProps} style={s.input} value={bcc} onChangeText={setBcc} autoFocus accessibilityLabel="Bcc" />
-            <Pressable onPress={() => { setBcc(''); setShowBcc(false) }} hitSlop={8} style={s.removeRow} accessibilityRole="button" accessibilityLabel="Remove Bcc">
+          <RecipientField {...recipientProps} label="Bcc" value={bcc} onChange={setBcc} autoFocus={!bcc.items.length} moveTo={moveTo('To', 'Cc')} accessory={
+            <Pressable onPress={() => { setBcc(recipientsFrom()); setShowBcc(false) }} hitSlop={8} style={s.removeRow} accessibilityRole="button" accessibilityLabel="Remove Bcc">
               <Icon name="close" size={18} color={c.muted} />
-            </Pressable>
-          </View>
+            </Pressable>} />
         )}
         <View style={s.row}>
           <TextInput placeholderTextColor={c.muted} style={[s.input, s.subject]} placeholder="Subject" value={subject}
