@@ -142,7 +142,7 @@ function Menu({ content, close, width }: { content: SidebarContent | null; close
     <View style={[s.menu, { width, paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 }]}>
       <View style={s.brand}>
         <View style={s.lead}><Image source={require('../../assets/logo-mark.png')} style={s.logo} resizeMode="contain" /></View>
-        <Text style={s.brandText} numberOfLines={2}><Text style={s.brandBold}>The Brilliant Ideas</Text> Mail</Text>
+        <Text style={s.brandText} numberOfLines={2}>The Brilliant Ideas</Text>
       </View>
 
       <Pressable onPress={account} accessibilityRole="button" accessibilityLabel={`${name}, account and settings`}
@@ -191,8 +191,7 @@ const makeStyles = (c: Colors) => StyleSheet.create({
   lead: { width: 40, alignItems: 'center', justifyContent: 'center' },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 12, paddingBottom: 18 },
   logo: { width: 30, height: 36 },
-  brandText: { flexShrink: 1, fontSize: 16, color: c.muted },
-  brandBold: { fontWeight: '800', color: c.ink },
+  brandText: { flexShrink: 1, fontSize: 16, fontWeight: '800', color: c.ink },
   me: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 16 },
   meName: { fontSize: 15, fontWeight: '700', color: c.ink },
   meLogin: { fontSize: 13, color: c.muted },
