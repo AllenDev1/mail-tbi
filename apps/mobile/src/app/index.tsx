@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ActivityIndicator, Alert, FlatList, Image, Platform, Pressable, RefreshControl, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, FlatList, Image, Platform, Pressable, RefreshControl, StyleSheet, Text, TextInput, View,
 } from 'react-native'
 import { Link, Stack, useRouter } from 'expo-router'
 import type { SearchBarCommands } from 'react-native-screens'
@@ -18,6 +18,7 @@ import { MessageRow, type SwipeAction } from '../components/MessageRow'
 import { Avatar, Button, EmptyState, Notice, SNACK_SPACE } from '../components/ui'
 import { Glass, hasGlass } from '../components/Glass'
 import { useSidebar, type SidebarItem } from '../components/Sidebar'
+import { alert } from '../components/Dialog'
 
 const PAGE = 40
 const IOS = Platform.OS === 'ios'
@@ -197,7 +198,7 @@ export default function InboxScreen() {
     if (role === 'trash') {
       return {
         label: 'Delete', icon: 'trash', color: SWIPE.trash,
-        run: () => new Promise<boolean>((resolve) => Alert.alert('Delete forever?', 'This conversation cannot be recovered.', [
+        run: () => new Promise<boolean>((resolve) => alert('Delete forever?', 'This conversation cannot be recovered.', [
           { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
           { text: 'Delete', style: 'destructive', onPress: () => { perform('Deleted forever', t, () => threadActions.destroy(t)); resolve(true) } },
         ], { cancelable: true, onDismiss: () => resolve(false) })),
@@ -294,10 +295,12 @@ export default function InboxScreen() {
     </View>
   )
 
+  // White on the glass, which is tinted a deeper coral so white reads; navy on the solid coral button.
+  const fabInk = hasGlass ? c.white : c.onCoral
   const fabContent = (
     <>
-      <Icon name="pencil" size={20} color={c.onCoral} strokeWidth={2} />
-      <Text style={s.fabText}>Compose</Text>
+      <Icon name="pencil" size={20} color={fabInk} strokeWidth={2} />
+      <Text style={[s.fabText, { color: fabInk }]}>Compose</Text>
     </>
   )
 
@@ -383,11 +386,10 @@ export default function InboxScreen() {
           <Link.AppleZoom>
             <Pressable style={hasGlass ? s.fabHit : s.fab}
               accessibilityRole="button" accessibilityLabel="Compose" testID="compose">
-              {/* iOS 26: coral-tinted Liquid Glass, see-through enough to show the list
-                  under it. Dark mode tints more, so the navy label keeps 4.5:1 contrast.
-                  Elsewhere the solid coral button, with its shadow. */}
+              {/* iOS 26: Liquid Glass tinted a deeper coral, see-through enough to show the list
+                  under it and dark enough for the white label. Elsewhere the solid coral button. */}
               {hasGlass ? (
-                <Glass style={s.fabGlass} tint={`${c.coral}${c === dark ? 'cc' : '99'}`} interactive>{fabContent}</Glass>
+                <Glass style={s.fabGlass} tint={c === dark ? FAB_TINT.dark : FAB_TINT.light} interactive>{fabContent}</Glass>
               ) : fabContent}
             </Pressable>
           </Link.AppleZoom>
@@ -400,6 +402,10 @@ export default function InboxScreen() {
     </View>
   )
 }
+
+// The logo coral darkened until the white label passes 4.5:1 on the glass. Light mode tints
+// more, as the white list under the glass lightens it.
+const FAB_TINT = { dark: '#c94f36cc', light: '#b8432ef0' }
 
 const makeStyles = (c: Colors) => StyleSheet.create({
   fill: { flex: 1, backgroundColor: c.surface },

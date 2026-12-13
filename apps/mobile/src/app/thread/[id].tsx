@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ComponentProps } from 'react'
-import { ActivityIndicator, Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
@@ -15,6 +15,7 @@ import { useThemedStyles, type Colors } from '../../lib/theme'
 import { ActionSheet, type SheetOption } from '../../components/ActionSheet'
 import { Icon } from '../../components/Icon'
 import { Avatar, Button, EmptyState, IconButton, Notice } from '../../components/ui'
+import { alert } from '../../components/Dialog'
 
 /** An SF Symbol name, as the native header accepts. */
 type SFSymbol = Extract<NonNullable<ComponentProps<typeof Stack.Toolbar.MenuAction>['icon']>, string>
@@ -71,7 +72,7 @@ export default function ThreadScreen() {
   }
 
   function confirmDestroy() {
-    Alert.alert('Delete forever?', 'This conversation cannot be recovered.', [
+    alert('Delete forever?', 'This conversation cannot be recovered.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => act('Deleted forever', () => threadActions.destroy(t)) },
     ])
@@ -187,7 +188,7 @@ function MessageCard({ email: e, me, open, last, toggle, onReply, onForward }: {
 
   async function openFile(a: EmailBodyPart) {
     if (sec.authFailed || sec.spoofsInternalName) {
-      const go = await new Promise<boolean>((resolve) => Alert.alert('Open this attachment?',
+      const go = await new Promise<boolean>((resolve) => alert('Open this attachment?',
         'This message may not be from who it claims. Attachments from unknown senders can be harmful.',
         [{ text: 'Cancel', style: 'cancel', onPress: () => resolve(false) }, { text: 'Open', onPress: () => resolve(true) }],
         { cancelable: true, onDismiss: () => resolve(false) }))
@@ -333,7 +334,7 @@ function LinkedText({ text, careful, style }: { text: string; careful: boolean; 
     // Links from outside the company show where they really go before opening.
     if (!careful) return void Linking.openURL(url)
     const host = url.replace(/^https?:\/\//i, '').split(/[/?#]/)[0]
-    Alert.alert('Open this link?', `It goes to ${host}\n\n${url}`, [
+    alert('Open this link?', `It goes to ${host}\n\n${url}`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Open', onPress: () => void Linking.openURL(url) },
     ])

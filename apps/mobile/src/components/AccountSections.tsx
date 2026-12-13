@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { ActivityIndicator, Alert, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
 import type { AppPassword, MailServerSettings, NewAppPassword } from '@tbi/jmap'
@@ -8,6 +8,7 @@ import { errorText } from '../lib/errors'
 import { useSession } from '../lib/session'
 import { useThemedStyles, type Colors } from '../lib/theme'
 import { Icon } from './Icon'
+import { alert } from './Dialog'
 import { Button, Field, Input, Notice, PasswordInput } from './ui'
 
 // The account settings, one section per page (see app/security/[section].tsx).
@@ -268,7 +269,7 @@ export function MailApps({ login, twoFactor }: { login: string; twoFactor: boole
     })
   }
 
-  const remove = (a: AppPassword) => Alert.alert(`Remove "${a.name}"?`, 'The app using it stops getting mail until you give it a new one.', [
+  const remove = (a: AppPassword) => alert(`Remove "${a.name}"?`, 'The app using it stops getting mail until you give it a new one.', [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Remove', style: 'destructive', onPress: () => void run(async () => { await api.deleteAppPassword(a.id); await load() }) },
   ])
@@ -355,7 +356,7 @@ function Setting({ label, value }: { label: string; value: string }) {
 export function Devices({ onDone }: { onDone: () => void }) {
   const { s } = useThemedStyles(makeStyles)
   const { busy, error, run } = useRunner()
-  const all = () => Alert.alert('Sign out everywhere?', 'This signs you out of TBI Mail on every computer and phone, including this one.', [
+  const all = () => alert('Sign out everywhere?', 'This signs you out of TBI Mail on every computer and phone, including this one.', [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Sign out everywhere', style: 'destructive', onPress: () => void run(async () => { await api.logoutAll(); onDone() }) },
   ])

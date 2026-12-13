@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import Constants from 'expo-constants'
 import { useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -8,6 +8,7 @@ import { useThemedStyles, type Colors } from '../lib/theme'
 import { Icon, type IconName } from '../components/Icon'
 import { Avatar, Notice } from '../components/ui'
 import { SECTION_TITLES, type SectionKey } from '../components/AccountSections'
+import { alert } from '../components/Dialog'
 
 /** Account and security: who you are, then a short settings list. Each row opens its own page. */
 export default function AccountScreen() {
@@ -20,7 +21,7 @@ export default function AccountScreen() {
   const open = (section: SectionKey) => router.push({ pathname: '/security/[section]', params: { section } })
 
   function confirmSignOut() {
-    Alert.alert('Sign out?', `You'll need your password to sign in to ${me.login} again.`, [
+    alert('Sign out?', `You'll need your password to sign in to ${me.login} again.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Sign out', style: 'destructive', onPress: async () => { setSigningOut(true); await signOut() } },
     ])
@@ -28,10 +29,12 @@ export default function AccountScreen() {
 
   return (
     <ScrollView contentContainerStyle={[s.page, { paddingBottom: insets.bottom + 32 }]} contentInsetAdjustmentBehavior="automatic">
-      <View style={s.profile}>
-        <Avatar name={name} seed={me.login} size={80} />
-        <Text style={s.name} numberOfLines={1}>{name}</Text>
-        <Text style={s.login} numberOfLines={1} selectable>{me.login}</Text>
+      <View style={[s.group, s.profile]}>
+        <Avatar name={name} seed={me.login} size={56} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={s.name} numberOfLines={1}>{name}</Text>
+          <Text style={s.login} numberOfLines={1} selectable>{me.login}</Text>
+        </View>
       </View>
 
       {me.twoFactorRequired && (
@@ -79,8 +82,9 @@ function Row({ icon, title, value, danger, onPress, testID }: {
 
 const makeStyles = (c: Colors) => StyleSheet.create({
   page: { padding: 16, gap: 20 },
-  profile: { alignItems: 'center', gap: 4, paddingVertical: 8 },
-  name: { fontSize: 22, fontWeight: '700', color: c.ink, marginTop: 10 },
+  // A card like the settings below it: avatar on the left, name and address beside it.
+  profile: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16 },
+  name: { fontSize: 18, fontWeight: '700', color: c.ink },
   login: { fontSize: 15, color: c.muted },
   group: { backgroundColor: c.surface, borderRadius: 16, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 54, paddingHorizontal: 16 },

@@ -11,6 +11,7 @@ import { SessionProvider } from '../lib/session'
 import { dark, useColors } from '../lib/theme'
 import { LoginScreen } from '../components/Login'
 import { SidebarHost } from '../components/Sidebar'
+import { DialogHost } from '../components/Dialog'
 import { Snackbar } from '../components/ui'
 
 export default function RootLayout() {
@@ -81,6 +82,7 @@ export default function RootLayout() {
         <ThemeProvider value={navTheme}>
           <StatusBar style="auto" />
           {body}
+          <DialogHost />
         </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

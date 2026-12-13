@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance,
+  ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance,
 } from 'react-native'
 import { Stack, useNavigation, usePreventRemove, useRouter } from 'expo-router'
 import { useHeaderHeight } from 'expo-router/react-navigation'
@@ -15,6 +15,7 @@ import { useThemedStyles, type Colors } from '../lib/theme'
 import { ActionSheet, type SheetOption } from '../components/ActionSheet'
 import { Icon } from '../components/Icon'
 import { IconButton, Notice } from '../components/ui'
+import { alert } from '../components/Dialog'
 
 type Item = OutgoingAttachment & { key: string; uploading?: boolean }
 
@@ -71,7 +72,7 @@ export default function ComposeScreen() {
 
   // Swipe down, Cancel and the Android back button all ask before a draft is lost.
   usePreventRemove(dirty, ({ data }) => {
-    Alert.alert('Discard this message?', 'Your changes will be lost.', [
+    alert('Discard this message?', 'Your changes will be lost.', [
       { text: 'Keep editing', style: 'cancel' },
       { text: 'Discard', style: 'destructive', onPress: () => navigation.dispatch(data.action) },
     ])
@@ -124,7 +125,7 @@ export default function ComposeScreen() {
     if (!t.valid.length && !cP.valid.length && !b.valid.length) return setError('Add at least one recipient.')
     if (files.some((f) => f.uploading)) return setError('Wait for the attachments to finish uploading.')
     if (!subject.trim()) {
-      const go = await new Promise<boolean>((resolve) => Alert.alert('Send without a subject?', undefined, [
+      const go = await new Promise<boolean>((resolve) => alert('Send without a subject?', undefined, [
         { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
         { text: 'Send', onPress: () => resolve(true) },
       ], { cancelable: true, onDismiss: () => resolve(false) }))
@@ -142,7 +143,7 @@ export default function ComposeScreen() {
       })
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
       if (result.failed.length) {
-        Alert.alert('Not delivered', result.failed.map((f) => `${f.email}: ${f.reason}`).join('\n') +
+        alert('Not delivered', result.failed.map((f) => `${f.email}: ${f.reason}`).join('\n') +
           '\n\nThe message is in Sent. Check the address and send it again.')
       } else {
         notify('Message sent')
