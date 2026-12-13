@@ -222,12 +222,18 @@ export default function ComposeScreen() {
           <View style={s.row}>
             <Text style={s.rowLabel}>Cc</Text>
             <TextInput {...fieldProps} style={s.input} value={cc} onChangeText={setCc} autoFocus={!init.cc} accessibilityLabel="Cc" />
+            <Pressable onPress={() => { setCc(''); setShowCc(false) }} hitSlop={8} style={s.removeRow} accessibilityRole="button" accessibilityLabel="Remove Cc">
+              <Icon name="close" size={18} color={c.muted} />
+            </Pressable>
           </View>
         )}
         {showBcc && (
           <View style={s.row}>
             <Text style={s.rowLabel}>Bcc</Text>
             <TextInput {...fieldProps} style={s.input} value={bcc} onChangeText={setBcc} autoFocus accessibilityLabel="Bcc" />
+            <Pressable onPress={() => { setBcc(''); setShowBcc(false) }} hitSlop={8} style={s.removeRow} accessibilityRole="button" accessibilityLabel="Remove Bcc">
+              <Icon name="close" size={18} color={c.muted} />
+            </Pressable>
           </View>
         )}
         <View style={s.row}>
@@ -273,6 +279,8 @@ const makeStyles = (c: Colors) => StyleSheet.create({
   input: { flex: 1, color: c.ink, fontSize: 16, paddingVertical: 12 },
   subject: { fontWeight: '600' },
   toggle: { color: c.link, fontWeight: '600', fontSize: 15, paddingHorizontal: 6 },
+  // Closes a Cc or Bcc row (and empties it); the Cc / Bcc button on the To row brings it back.
+  removeRow: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   chip: { paddingHorizontal: 12, height: 32, borderRadius: 999, backgroundColor: c.sand, justifyContent: 'center' },
   chipActive: { backgroundColor: c.activeBg },
   chipText: { color: c.ink2, fontSize: 14 },
