@@ -1,5 +1,5 @@
 # Builds the web app and serves it with Nginx. Build context: repository root.
-FROM node:22.24.0-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS web
+FROM node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS web
 WORKDIR /src
 COPY package.json package-lock.json* ./
 COPY packages/jmap/package.json packages/jmap/
@@ -9,7 +9,7 @@ COPY packages/jmap packages/jmap
 COPY apps/web apps/web
 RUN npm run build --workspace apps/web
 
-FROM nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5
+FROM nginx:1.31.0-alpine@sha256:2f07d83bf561b506400dc183b1b2003803e39efbd22451f848adaba14d28c7c7
 COPY deploy/nginx/templates /etc/nginx/templates
 COPY deploy/nginx/security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY deploy/nginx/autoconfig-proxy.conf /etc/nginx/snippets/autoconfig-proxy.conf
