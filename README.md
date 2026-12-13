@@ -18,11 +18,12 @@ docs            Architecture, deployment, migration from Zoho
 
 ## Status (December 2026)
 
-**Built and tested in development** (73 end-to-end checks, Go unit tests):
+**Built and tested in development** (87 end-to-end checks, Go unit tests):
 
 - Webmail with safe HTML reading, phishing labels, image blocking and keyboard shortcuts; admin panel for people, groups, domains and the audit log.
 - Several company domains on one server. One-click DNS setup through Cloudflare (DKIM, merged SPF, DMARC), and split delivery with Zoho until a domain's MX moves, with undo.
 - Two-step sign-in (required for admins), self-service password change, session limits and "sign out everywhere".
+- App passwords for Outlook, Apple Mail, Thunderbird and phone mail apps, so these work with two-step sign-in on.
 - Message bodies encrypted with company-held keys before they reach Cloudflare R2. Nightly encrypted database backups.
 - iOS and Android app (Expo), run in simulators only so far.
 
@@ -40,7 +41,6 @@ See [DEPLOYMENT.md](docs/DEPLOYMENT.md) sections 7 to 9.
 - **No production server yet.** The first install, the pre-live tests (deliverability, R2 speed, memory, real client IPs) and a restore drill on the real server are still ahead ([DEPLOYMENT.md](docs/DEPLOYMENT.md)).
 - **No domain has moved from Zoho** ([MIGRATION.md](docs/MIGRATION.md)).
 - **Mobile:** no store builds yet (needs Apple and Google developer accounts), and no push notifications.
-- **Mail apps:** no app passwords yet, so people with two-step sign-in cannot use Outlook, Apple Mail or Thunderbird.
 - **Operations:** no monitoring or alerts yet (disk, certificate, backup failures).
 - **Not built:** calendar and contacts screens. Stalwart already serves CalDAV and CardDAV.
 

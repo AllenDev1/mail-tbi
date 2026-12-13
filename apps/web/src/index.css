@@ -360,6 +360,11 @@ input:focus, select:focus, textarea:focus { border-color: var(--blue); box-shado
 .account-body h2 { font-size: 22px; margin: 0 0 4px; }
 .account-body h3 { font-size: 17px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
 .qr { display: block; background: #fff; border: 1px solid var(--line); border-radius: 8px; image-rendering: pixelated; }
+.app-password { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.app-password .secret { font-size: 16px; padding: 6px 10px; letter-spacing: .02em; }
+.mail-settings { margin: 0 0 12px; }
+.mail-settings th { width: 180px; border-bottom: 1px solid var(--line-soft); }
+.app-passwords { margin: 0 0 12px; }
 .recovery-codes { list-style: none; padding: 12px; margin: 0 0 12px; display: grid; grid-template-columns: repeat(2, max-content); gap: 6px 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .recovery-codes code { font-size: 15px; letter-spacing: .04em; user-select: all; }
 

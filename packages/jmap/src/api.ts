@@ -1,5 +1,5 @@
 import { request, type Transport } from './transport'
-import type { AdminDomain, AdminGroup, AdminUser, AuditEntry, CloudflareZones, DnsChange, DnsReport, LoginResult, Me, MxPreview, SignedIn } from './types'
+import type { AdminDomain, AdminGroup, AdminUser, AppPassword, AuditEntry, CloudflareZones, DnsChange, DnsReport, LoginResult, MailServerSettings, Me, MxPreview, NewAppPassword, SignedIn } from './types'
 
 /** Client for the TBI backend's own endpoints (sign-in and admin console). */
 export class TbiApi {
@@ -32,6 +32,17 @@ export class TbiApi {
   }
   twoFactorDisable(password: string, code: string) {
     return request<void>(this.t, 'POST', '/api/auth/2fa/disable', { password, code })
+  }
+  /** App passwords for mail apps, and the server settings those apps need. */
+  appPasswords() {
+    return request<{ appPasswords: AppPassword[]; server: MailServerSettings }>(this.t, 'GET', '/api/auth/app-passwords')
+  }
+  /** Needs the account password. The returned password is shown only this once. */
+  createAppPassword(name: string, password: string) {
+    return request<NewAppPassword>(this.t, 'POST', '/api/auth/app-passwords', { name, password })
+  }
+  deleteAppPassword(id: string) {
+    return request<void>(this.t, 'DELETE', `/api/auth/app-passwords/${encodeURIComponent(id)}`)
   }
   logout() {
     return request<void>(this.t, 'POST', '/api/auth/logout')

@@ -289,7 +289,14 @@ func (s *Service) updateUser(w http.ResponseWriter, r *http.Request) {
 			httpx.Error(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		maps.Copy(patch, stalwart.PasswordPatch(a, *in.Password))
+		// Fresh credentials: the directory may be a minute old, and app
+		// passwords created since then must go too.
+		fresh, err := s.st.Account(r.Context(), a.ID)
+		if err != nil {
+			httpx.Internal(w, r, err)
+			return
+		}
+		maps.Copy(patch, stalwart.PasswordChangePatch(fresh, *in.Password))
 		detail["password"] = "reset"
 		revoke = true
 	}

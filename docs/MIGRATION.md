@@ -86,4 +86,5 @@ the same script with its source and destination swapped.
 | SMTP | mail.thebrilliantideas.com | 465 (SSL/TLS) or 587 (STARTTLS) | Required |
 
 The user name is the full email address. Thunderbird and Apple Mail detect these settings automatically.
-These apps cannot be used by people who turned on two-step sign-in.
+For the password, create an app password under **Account security → Mail apps** in the web app. With
+two-step sign-in on, only an app password works here.

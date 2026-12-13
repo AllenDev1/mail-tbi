@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"slices"
@@ -89,6 +90,18 @@ func (c *Client) VerifyCredentials(ctx context.Context, login, password string) 
 	if err := json.NewDecoder(resp.Body).Decode(&s); err != nil {
 		return nil, err
 	}
+	// An app password opens a session too. It lacks the permission to read the
+	// account's password settings (AppPasswordDisabled), so this call tells
+	// the real password apart: an app password must not sign in to the web or
+	// mobile app, nor confirm a password change or a two-step setting.
+	err = c.callAs(ctx, basic(login, password), "x:AccountPassword/get", map[string]any{"ids": nil}, nil)
+	var se SetError
+	switch {
+	case errors.As(err, &se) && se.Type == "forbidden", errors.Is(err, ErrBadCredentials):
+		return nil, ErrBadCredentials
+	case err != nil:
+		return nil, err
+	}
 	return &s, nil
 }
 
@@ -121,8 +134,18 @@ type setResponse struct {
 	NotDestroyed map[string]SetError            `json:"notDestroyed"`
 }
 
-// call sends one management method call and decodes its arguments into out.
+// call sends one management method call as the service account and decodes
+// its arguments into out.
 func (c *Client) call(ctx context.Context, method string, args any, out any) error {
+	err := c.callAs(ctx, c.adminHd, method, args, out)
+	if errors.Is(err, ErrBadCredentials) {
+		return errors.New("stalwart rejected the service account credentials (HTTP 401)")
+	}
+	return err
+}
+
+// callAs sends one method call with the given Authorization header.
+func (c *Client) callAs(ctx context.Context, auth, method string, args any, out any) error {
 	argBytes, err := json.Marshal(args)
 	if err != nil {
 		return err
@@ -135,7 +158,7 @@ func (c *Client) call(ctx context.Context, method string, args any, out any) err
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", c.adminHd)
+	req.Header.Set("Authorization", auth)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -147,7 +170,7 @@ func (c *Client) call(ctx context.Context, method string, args any, out any) err
 		return err
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
-		return fmt.Errorf("stalwart rejected the service account credentials (HTTP 401)")
+		return ErrBadCredentials
 	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("stalwart %s: HTTP %d: %.300s", method, resp.StatusCode, raw)
@@ -477,9 +500,22 @@ func PasswordPatch(a *Account, password string) map[string]any {
 	return map[string]any{"credentials/" + fmt.Sprint(len(a.Credentials)+100): map[string]any{"@type": "Password", "secret": password}}
 }
 
-// SetPassword changes an account's password.
-func (c *Client) SetPassword(ctx context.Context, a *Account, password string) error {
-	return c.Update(ctx, "x:Account", a.ID, PasswordPatch(a, password))
+// PasswordChangePatch sets a new password and removes every app password, so
+// a mail app set up by someone who knew the old password stops working too.
+// Build it from a fresh Account (see Client.Account).
+func PasswordChangePatch(a *Account, password string) map[string]any {
+	patch := PasswordPatch(a, password)
+	maps.Copy(patch, RemoveAppPasswordsPatch(a))
+	return patch
+}
+
+// SetPassword changes an account's password and removes its app passwords.
+func (c *Client) SetPassword(ctx context.Context, id, password string) error {
+	a, err := c.Account(ctx, id)
+	if err != nil {
+		return err
+	}
+	return c.Update(ctx, "x:Account", a.ID, PasswordChangePatch(a, password))
 }
 
 // RestrictPassword limits where the account's password is accepted. Given the

@@ -115,6 +115,29 @@ export interface Draft {
 
 // ----- TBI backend API
 
+/** An app password for a mail app (Outlook, Apple Mail, Thunderbird). Its secret is shown only once. */
+export interface AppPassword {
+  id: string
+  name: string
+  createdAt: string
+}
+
+/** Returned once, when the app password is created. */
+export interface NewAppPassword extends AppPassword {
+  password: string
+}
+
+/** What a mail app needs besides the address and app password. */
+export interface MailServerSettings {
+  host: string
+  /** IMAP over TLS */
+  imapPort: number
+  /** SMTP over TLS */
+  smtpPort: number
+  /** SMTP with STARTTLS */
+  submissionPort: number
+}
+
 export interface Me {
   /** Primary address of the signed-in account. */
   login: string

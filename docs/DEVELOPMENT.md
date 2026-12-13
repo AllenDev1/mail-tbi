@@ -38,11 +38,14 @@ All routes are under `/api`.
 | `POST /api/auth/logout` | signed in | Ends the current session |
 | `POST /api/auth/logout-all` | signed in | Ends every session of the account |
 | `GET /api/auth/me` | signed in | `{login, displayName, isAdmin, twoFactor, twoFactorRequired, addresses, domains}` |
-| `POST /api/auth/password` | signed in | `{current, new}`. At least 12 characters. Ends the account's other sessions. |
+| `POST /api/auth/password` | signed in | `{current, new}`. At least 12 characters. Ends the account's other sessions and removes its app passwords. |
 | `GET /api/auth/2fa` | signed in | `{enabled, recoveryCodesLeft}` |
 | `POST /api/auth/2fa/setup` | signed in | `{password}` returns `{secret, uri}` (otpauth URI for the QR code) |
 | `POST /api/auth/2fa/enable` | signed in | `{code}` returns `{recoveryCodes}` (shown once). Limits the account's Stalwart password to the API's address and ends other sessions. |
 | `POST /api/auth/2fa/disable` | signed in | `{password, code}` (a recovery code works too) |
+| `GET /api/auth/app-passwords` | signed in | `{appPasswords: [{id, name, createdAt}], server: {host, imapPort, smtpPort, submissionPort}}` |
+| `POST /api/auth/app-passwords` | signed in | `{name, password}` returns `{id, name, createdAt, password}` (shown once). 409 at Stalwart's limit of 5. |
+| `DELETE /api/auth/app-passwords/{id}` | signed in | Removes one app password |
 | `GET /api/jmap/session` | signed in | JMAP session with URLs rewritten to `/api/jmap/...` |
 | `* /api/jmap/*` | signed in | JMAP API, upload, download and event source, proxied to Stalwart |
 | `GET` / `POST /api/admin/users` | admin | List people, or create one (with aliases, quota and role) |

@@ -59,6 +59,7 @@ func (s *Service) accountRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/auth/2fa/setup", s.Require(http.HandlerFunc(s.handle2FASetup)))
 	mux.Handle("POST /api/auth/2fa/enable", s.Require(http.HandlerFunc(s.handle2FAEnable)))
 	mux.Handle("POST /api/auth/2fa/disable", s.Require(http.HandlerFunc(s.handle2FADisable)))
+	s.appPasswordRoutes(mux)
 }
 
 // ------------------------------------------------------------- sealing
@@ -302,7 +303,8 @@ func (s *Service) handlePassword(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r, err)
 		return
 	}
-	if err := s.st.SetPassword(ctx, a, in.New); err != nil {
+	// Also removes the app passwords: mail apps are set up again.
+	if err := s.st.SetPassword(ctx, a.ID, in.New); err != nil {
 		httpx.Internal(w, r, err)
 		return
 	}

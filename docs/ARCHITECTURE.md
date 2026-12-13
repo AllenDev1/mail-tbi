@@ -75,6 +75,11 @@ such as `info@nepaler.com` deliver to several people.
   - The secret is sealed with AES-256-GCM, using a key derived from the service secret, so a database dump alone cannot produce codes. That is why the service secret belongs in the offline copy of the keys. With a different one, authenticator codes stop working, and only recovery codes still get people in.
   - Each code works once (replay protection). Ten single-use recovery codes are stored only as hashes.
   - While it is on, the account's Stalwart password is accepted only from the API's address. IMAP and SMTP from the internet then refuse the password alone, so the second step cannot be bypassed through a mail app.
+- **App passwords** for mail apps (Outlook, Apple Mail, Thunderbird, phone mail apps):
+  - Stalwart generates each one and shows it once. The API creates them as the user (impersonation) after re-checking the account password, so a session alone cannot add one. Stalwart allows 5 per account.
+  - They work for IMAP, SMTP, POP3, ManageSieve, CalDAV and CardDAV from anywhere, also with two-step sign-in on.
+  - They lack the permissions to manage credentials (`stalwart.AppPasswordDisabled`). The API checks every password with `x:AccountPassword/get`, which needs one of them, so an app password cannot sign in to the web or mobile app, nor stand in for the password when changing it or two-step settings.
+  - Changing the password, or an admin resetting it, removes them all.
 - **Brute force:** only failures count, so nobody can lock another person out by guessing.
   - 30 failed sign-ins per IP address, 8 per account and IP, and 60 per account from anywhere, each per 15 minutes.
   - Wrong codes, wrong current passwords and re-entered passwords share the per-account limit.
@@ -119,7 +124,6 @@ Both are normal for a spam filter. To disable either, change it in Stalwart's ad
 
 See also the project status in the [README](../README.md#status-december-2026).
 
-- No app passwords yet. People with two-step sign-in can use only the web and mobile apps, not Outlook, Apple Mail or Thunderbird.
 - Mail that arrives between the last database backup and the loss of the server is lost: its encrypted bodies are in R2, but the index that points to them is not. Back up more often than nightly to shrink that window.
 - No monitoring or alerts yet (disk space, certificate expiry, failed backups).
 - Push notifications on mobile are not built yet. The app refreshes every 60 seconds while open and when it returns to the foreground.

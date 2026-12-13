@@ -9,6 +9,8 @@
  * sign-in for the admin at the start and off again at the end.
  */
 import { execSync } from 'node:child_process'
+import net from 'node:net'
+import tls from 'node:tls'
 import { ApiError, JmapClient, TbiApi, type Transport } from '../packages/jmap/src/index'
 import { step, totp } from './totp'
 
@@ -69,7 +71,79 @@ async function waitFor<T>(fn: () => Promise<T | undefined>, ms = 20000): Promise
   return undefined
 }
 
+/** Status of a JMAP session opened straight at Stalwart (as a mail app would, not through the API). */
+const atMailServer = (u: string, p: string) =>
+  fetch(STALWART + '/jmap/session', { headers: { Authorization: basic(u, p) } }).then((r) => r.status)
+
+/**
+ * IMAP LOGIN over TLS, as a mail app does (dev port 1993). Stalwart drops the
+ * connection without an answer when the credential is not allowed from this
+ * address: that counts as refused.
+ */
+function imapLogin(user: string, pass: string): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    const s = tls.connect({ host: '127.0.0.1', port: 1993, rejectUnauthorized: false })
+    let buf = '', sent = false
+    s.setTimeout(15000, () => { s.destroy(); reject(new Error('IMAP timeout')) })
+    s.on('close', () => resolve(false)) // no effect once resolved
+    s.on('data', (d) => {
+      buf += d.toString()
+      if (!sent && buf.includes('* OK')) {
+        sent = true
+        buf = ''
+        s.write(`a1 LOGIN "${user}" "${pass}"\r\n`)
+      } else if (sent && /^a1 (OK|NO|BAD)/m.test(buf)) {
+        s.end()
+        resolve(/^a1 OK/m.test(buf))
+      }
+    })
+    s.on('error', reject)
+  })
+}
+
+/** SMTP submission with STARTTLS and AUTH PLAIN (dev port 1587); returns the AUTH reply code, or 0 if the server hung up first. */
+function smtpAuth(user: string, pass: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    let sock: net.Socket = net.connect(1587, '127.0.0.1')
+    let stage = 0, buf = ''
+    const timer = setTimeout(() => { sock.destroy(); reject(new Error('SMTP timeout')) }, 15000)
+    const fail = (e: Error) => { clearTimeout(timer); reject(e) }
+    const onData = (d: Buffer) => {
+      buf += d.toString()
+      const lines = buf.split('\r\n').filter(Boolean)
+      const last = lines[lines.length - 1]
+      if (!buf.endsWith('\r\n') || !last || !/^\d{3} /.test(last)) return // reply not complete yet
+      const code = Number(last.slice(0, 3))
+      buf = ''
+      if (stage === 0) { stage = 1; sock.write('EHLO e2e.test\r\n') }
+      else if (stage === 1) { stage = 2; sock.write('STARTTLS\r\n') }
+      else if (stage === 2) {
+        stage = 3
+        sock.removeListener('data', onData)
+        sock = tls.connect({ socket: sock, rejectUnauthorized: false }, () => sock.write('EHLO e2e.test\r\n'))
+        sock.on('data', onData)
+        sock.on('error', fail)
+        sock.on('close', () => { clearTimeout(timer); resolve(0) })
+      } else if (stage === 3) { stage = 4; sock.write(`AUTH PLAIN ${Buffer.from(`\0${user}\0${pass}`).toString('base64')}\r\n`) }
+      else { clearTimeout(timer); sock.end(); resolve(code) }
+    }
+    sock.on('data', onData)
+    sock.on('error', fail)
+    sock.on('close', () => { if (stage < 3) { clearTimeout(timer); resolve(0) } })
+  })
+}
+
 let adminTwoFactor: { recovery: string[] } | undefined
+
+// A promise that never settles (a socket closed without a reply) would end the
+// run early with exit code 0: count that as a failure.
+let finished = false
+process.on('beforeExit', () => {
+  if (!finished) {
+    console.error('ERROR the test stopped before its last check')
+    process.exit(1)
+  }
+})
 
 async function main() {
   if (!ADMIN_PW) throw new Error('set ADMIN_PASSWORD (printed by `api provision`)')
@@ -198,7 +272,10 @@ async function main() {
   const newPw = 'Brand-New-Pass-' + stamp
   check('password change needs the current password', (await status(a.api.changePassword('wrong-' + stamp, newPw))) === 400)
   check('password change refuses short passwords', (await status(a.api.changePassword(pw, 'short'))) === 400)
+  const aliceApp = await a.api.createAppPassword('Phone ' + stamp, pw)
   await a.api.changePassword(pw, newPw)
+  check('a password change removes the app passwords',
+    (await atMailServer(alice, aliceApp.password)) === 401 && (await a.api.appPasswords()).appPasswords.length === 0)
   check('other sessions end after a password change', (await fetch(BASE + '/api/jmap/session', { headers: { Cookie: a2.cookie() } })).status === 401)
   check('the session that changed it continues', (await fetch(BASE + '/api/jmap/session', { headers: { Cookie: a.cookie() } })).status === 200)
   check('old password no longer works', (await status(session().login(alice, pw))) === 401)
@@ -214,9 +291,11 @@ async function main() {
   check('no plaintext in encrypted blob store', hits[0] === '0', `${hits[0]} files contain the marker`)
 
   // ---- admin actions revoke sessions
+  const aliceApp2 = await a.api.createAppPassword('Laptop ' + stamp, newPw) // newer than the admin's cached directory
   await admin.api.updateUser(aliceRow!.id, { password: 'Another-Pass-' + stamp })
   const after = await fetch(BASE + '/api/jmap/session', { headers: { Cookie: a.cookie() } })
   check('password reset ends existing sessions', after.status === 401, `HTTP ${after.status}`)
+  check('an admin password reset removes the app passwords', (await atMailServer(alice, aliceApp2.password)) === 401)
   const self = users.find((u) => u.email === ADMIN)!
   const selfDel = await fetch(BASE + `/api/admin/users/${self.id}`, { method: 'DELETE', headers: { Cookie: admin.cookie(), 'X-TBI-Request': '1' } })
   check('admin cannot delete own account', selfDel.status === 400)
@@ -286,6 +365,33 @@ async function main() {
   // ---- a member's two-step sign-in, reset by an admin (lost phone)
   const bs = await b.api.twoFactorSetup(pw)
   await b.api.twoFactorEnable(totp(bs.secret))
+
+  // ---- app passwords for mail apps (Bob has two-step sign-in on)
+  const appName = 'Thunderbird ' + stamp
+  check('app password needs the account password', (await status(b.api.createAppPassword(appName, 'wrong-' + stamp))) === 400)
+  check('app password needs a name', (await status(b.api.createAppPassword('   ', pw))) === 400)
+  const bApp = await b.api.createAppPassword(appName, pw)
+  const bList = await b.api.appPasswords()
+  check('app password created, and never shown again',
+    bApp.password.length >= 20 && bList.appPasswords.some((x) => x.id === bApp.id && x.name === appName) && !JSON.stringify(bList).includes(bApp.password))
+  check('mail app server settings', bList.server.host === 'mail.tbi.test' && bList.server.imapPort === 993 && bList.server.smtpPort === 465)
+  check('with two-step on, the password alone fails at IMAP', (await imapLogin(bob, pw)) === false)
+  check('a mail app signs in to IMAP with the app password', (await imapLogin(bob, bApp.password)) === true)
+  check('a mail app signs in to SMTP with the app password', (await smtpAuth(bob, bApp.password)) === 235)
+  check('an app password cannot sign in to the web app', (await status(session().login(bob, bApp.password))) === 401)
+  check('an app password cannot stand in for the password', (await status(b.api.changePassword(bApp.password, 'Changed-By-App-' + stamp))) === 400)
+  const sneaky = await fetch(STALWART + '/jmap/', {
+    method: 'POST', headers: { Authorization: basic(bob, bApp.password), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ using: ['urn:ietf:params:jmap:core', 'urn:stalwart:jmap'], methodCalls: [['x:AppPassword/set', { create: { n: { description: 'sneaky' } } }, '0']] }),
+  })
+  const sneakyRes = sneaky.ok ? await sneaky.json() : undefined
+  check('an app password cannot create more app passwords', sneakyRes?.methodResponses?.[0]?.[0] === 'error', JSON.stringify(sneakyRes?.methodResponses?.[0]?.[1] ?? sneaky.status))
+  for (let i = 1; i <= 4; i++) await b.api.createAppPassword(`Spare ${i} ${stamp}`, pw)
+  check('at most 5 app passwords', (await status(b.api.createAppPassword('One too many', pw))) === 409)
+  await b.api.deleteAppPassword(bApp.id)
+  check('a removed app password stops working',
+    (await imapLogin(bob, bApp.password)) === false && !(await b.api.appPasswords()).appPasswords.some((x) => x.id === bApp.id))
+
   const bobRow = (await admin.api.users()).find((u) => u.email === bob)!
   check('admin sees who uses two-step sign-in', bobRow.twoFactor === true)
   await admin.api.resetUserTwoFactor(bobRow.id)
@@ -315,6 +421,7 @@ async function main() {
   const back = await fetch(STALWART + '/jmap/session', { headers: { Authorization: basic(ADMIN, ADMIN_PW) } })
   check('the password works at the mail server again', back.status === 200, `HTTP ${back.status}`)
 
+  finished = true
   console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll checks passed')
   process.exit(failures ? 1 : 0)
 }

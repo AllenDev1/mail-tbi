@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { renderSVG } from 'uqr'
-import type { Me } from '@tbi/jmap'
+import type { AppPassword, MailServerSettings, Me, NewAppPassword } from '@tbi/jmap'
 import { api, errorText } from '../lib'
 
 /** Account security: password, two-step sign-in, sessions. */
@@ -21,6 +21,7 @@ export function Account({ me, onChanged, onSignedOutEverywhere }: {
           </div>
         )}
         <TwoFactor onChanged={onChanged} />
+        <MailApps login={me.login} twoFactor={!!me.twoFactor} />
         <ChangePassword />
         <Sessions onDone={onSignedOutEverywhere} />
       </div>
@@ -43,7 +44,7 @@ function ChangePassword() {
     try {
       await api.changePassword(current, next)
       setCurrent(''); setNext(''); setAgain('')
-      setMsg({ kind: 'ok', text: 'Password changed. Your other devices have been signed out; sign them in with the new password (mail apps too).' })
+      setMsg({ kind: 'ok', text: 'Password changed. Your other devices have been signed out and your app passwords removed: sign in again with the new password, and give your mail apps new app passwords.' })
     } catch (err) {
       setMsg({ kind: 'error', text: errorText(err) })
     } finally {
@@ -142,7 +143,7 @@ function TwoFactor({ onChanged }: { onChanged: () => void }) {
           </p>
           <p className="muted small">
             Once it is on, your password stops working in other mail apps (Outlook, Apple Mail, phone mail
-            apps): use the web and TBI Mail apps.
+            apps): give each of them an app password instead (see Mail apps below).
           </p>
           <button className="btn primary" onClick={() => setStep({ s: 'password' })}>Set up</button>
         </>
@@ -224,6 +225,138 @@ function TwoFactor({ onChanged }: { onChanged: () => void }) {
   )
 }
 
+type AppStep =
+  | { s: 'list' }
+  | { s: 'create' }
+  | { s: 'created'; created: NewAppPassword }
+
+/** App passwords for mail apps (Outlook, Apple Mail, Thunderbird, phone mail apps). */
+function MailApps({ login, twoFactor }: { login: string; twoFactor: boolean }) {
+  const [list, setList] = useState<AppPassword[] | null>(null)
+  const [server, setServer] = useState<MailServerSettings | null>(null)
+  const [step, setStep] = useState<AppStep>({ s: 'list' })
+  const [name, setName] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const load = () => api.appPasswords().then(
+    (r) => { setList(r.appPasswords); setServer(r.server) },
+    (e) => setError(errorText(e)),
+  )
+  useEffect(() => { load() }, [])
+
+  async function run(fn: () => Promise<void>) {
+    setBusy(true)
+    setError('')
+    try { await fn() } catch (e) { setError(errorText(e)) } finally { setBusy(false) }
+  }
+
+  const create = (e: FormEvent) => {
+    e.preventDefault()
+    run(async () => {
+      const created = await api.createAppPassword(name, password)
+      setName(''); setPassword('')
+      setStep({ s: 'created', created })
+      await load()
+    })
+  }
+  const remove = (a: AppPassword) => {
+    if (!confirm(`Remove the app password "${a.name}"? The app using it stops getting mail until you give it a new one.`)) return
+    run(async () => {
+      await api.deleteAppPassword(a.id)
+      await load()
+    })
+  }
+
+  return (
+    <div className="card">
+      <h3>Mail apps</h3>
+      {twoFactor ? (
+        <p>
+          With two-step sign-in on, your password does not work in Outlook, Apple Mail, Thunderbird or your
+          phone's mail app. Create an app password for each of them and enter it there instead of your password.
+        </p>
+      ) : (
+        <p>
+          Outlook, Apple Mail, Thunderbird and phone mail apps can use your password, but an app password for
+          each is safer: you can remove one (say, for a lost phone) without changing your password.
+        </p>
+      )}
+      <p className="muted small">
+        App passwords do not work for signing in here or in the TBI Mail app. Changing your password removes them all.
+      </p>
+      {error && <div className="notice error">{error}</div>}
+
+      {list === null && !error && <p className="muted">Loading…</p>}
+
+      {list && step.s !== 'created' && (
+        list.length === 0 ? <p className="muted">No app passwords yet.</p> : (
+          <table className="grid app-passwords">
+            <thead><tr><th>Name</th><th>Created</th><th /></tr></thead>
+            <tbody>
+              {list.map((a) => (
+                <tr key={a.id}>
+                  <td>{a.name}</td>
+                  <td>{new Date(a.createdAt).toLocaleDateString()}</td>
+                  <td className="actions">
+                    <button className="btn ghost danger" disabled={busy} onClick={() => remove(a)}>Remove</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )
+      )}
+
+      {step.s === 'list' && list && (
+        <div className="row-btns"><button className="btn primary" onClick={() => setStep({ s: 'create' })}>Create app password</button></div>
+      )}
+
+      {step.s === 'create' && (
+        <form className="form" onSubmit={create}>
+          <label>Name, to recognise it later
+            <input required maxLength={64} autoFocus placeholder="Outlook on my laptop" value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <label>Confirm your password
+            <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+          </label>
+          <div className="row-btns">
+            <button className="btn primary" disabled={busy}>{busy ? 'Creating…' : 'Create'}</button>
+            <button type="button" className="btn" onClick={() => { setStep({ s: 'list' }); setPassword('') }}>Cancel</button>
+          </div>
+        </form>
+      )}
+
+      {step.s === 'created' && (
+        <>
+          <div className="notice ok">
+            App password for "{step.created.name}" created. Enter it in the app now: it will not be shown again.
+          </div>
+          <p className="app-password">
+            <code className="secret" data-testid="app-password">{step.created.password}</code>
+            <button className="btn" onClick={() => navigator.clipboard?.writeText(step.created.password)}>Copy</button>
+          </p>
+          <p className="muted small">
+            In the app, add an account with your address and this app password. Most apps find the server
+            settings by themselves; if one asks, use these:
+          </p>
+          {server && (
+            <table className="grid mail-settings">
+              <tbody>
+                <tr><th>User name</th><td>{login}</td></tr>
+                <tr><th>Incoming mail (IMAP)</th><td>{server.host}, port {server.imapPort}, SSL/TLS</td></tr>
+                <tr><th>Outgoing mail (SMTP)</th><td>{server.host}, port {server.smtpPort}, SSL/TLS (or port {server.submissionPort}, STARTTLS)</td></tr>
+              </tbody>
+            </table>
+          )}
+          <div className="row-btns"><button className="btn primary" onClick={() => setStep({ s: 'list' })}>Done</button></div>
+        </>
+      )}
+    </div>
+  )
+}
+
 function Sessions({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -242,6 +375,7 @@ function Sessions({ onDone }: { onDone: () => void }) {
     <div className="card">
       <h3>Devices</h3>
       <p>Lost a phone or used a shared computer? Sign out everywhere, then sign in again here.</p>
+      <p className="muted small">Mail apps that use an app password stay signed in: remove their app password under Mail apps.</p>
       <p className="muted small">Sessions also end by themselves after a week without use.</p>
       {error && <div className="notice error">{error}</div>}
       <button className="btn" disabled={busy} onClick={all}>Sign out everywhere</button>

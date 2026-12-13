@@ -72,6 +72,7 @@ services:
       - "127.0.0.1:8080:8080"
       - "127.0.0.1:2525:25"
       - "127.0.0.1:1587:587"
+      - "127.0.0.1:1993:993" # IMAPS, for the e2e test's mail-app checks
 
   # Stand-in for the Cloudflare DNS API, seeded like the real account (tests/fake-cloudflare.mjs).
   fakecf:
