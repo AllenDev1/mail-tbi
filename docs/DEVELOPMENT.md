@@ -21,7 +21,7 @@
 | `backend/internal/admin/cfdomains.go` | Set up, switch MX and undo handlers |
 | `packages/jmap` | `@tbi/jmap`: TypeScript API and JMAP client, plus formatting and phishing helpers, shared by web and mobile |
 | `apps/web/src/components` | `Login`, `MailApp` (layout), `MessageList`, `Reader`, `HtmlFrame` (safe HTML rendering), `Compose`, `Admin` |
-| `apps/mobile` | `App.tsx` (navigation and refresh), `src/screens.tsx`, `src/api.ts` (secure token storage), `src/theme.ts` |
+| `apps/mobile` | Expo Router app. `src/app/` holds the screens: `_layout.tsx` (sign-in gate, navigation), `index.tsx` (mailboxes, list, swipe actions), `thread/[id].tsx`, `compose.tsx`, `account.tsx`. `src/lib/` holds `api.ts` (secure token storage), `session.tsx` (refresh, undo window, compose hand-off), `actions.ts`, `message.ts`, `files.ts` (attachments) and `theme.ts`; `src/components/` the shared UI |
 | `deploy/` | Compose files (production and development), Nginx, Postgres init, Stalwart `config.json`; `rehearsal/` holds the dress-rehearsal override (fake R2, test CA) |
 | `scripts/` | `dev-up.sh`, `renew-certs.sh`, `backup.sh`, `health.sh`, `monitor.sh` (reports a job to Healthchecks), `migrate-mailbox.sh` |
 | `tests/` | `e2e.ts` (end-to-end checks, including the DNS flows), `seed.ts` (demo data), `fake-cloudflare.mjs` (in-memory Cloudflare DNS API used by the dev stack), `smoke.ts` (checks an installed server from outside), `restore-drill.ts` (proves a backup restores), `totp.ts` (code generator for tests) |
@@ -158,6 +158,9 @@ Without a local Go install, run the backend tests in Docker:
 
 - App IDs: `com.thebrilliantideas.mail` on both iOS and Android. The display name is "TBI Mail".
 - The API URL comes from `EXPO_PUBLIC_API_URL`, otherwise from `extra.apiUrl` in `app.json`.
+  To use the local dev stack (and the `@tbi.test` accounts) from the iOS Simulator, put
+  `EXPO_PUBLIC_API_URL=http://127.0.0.1:8000` in `apps/mobile/.env.local` (git-ignored) and
+  restart `npx expo start`: the value is read when the server starts.
 - Build store binaries with EAS:
 
   ```sh

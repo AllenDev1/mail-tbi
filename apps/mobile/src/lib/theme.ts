@@ -27,7 +27,15 @@ export const light = {
   warnBg: '#fff4ea',
   warnInk: '#b94e12',
   warnText: '#7a3a10',
+  okBg: '#e6f4ea',
+  okInk: '#1e6b3a',
   white: '#ffffff',
+  scrim: 'rgba(29,34,56,0.94)',
+  onScrim: '#ffffff',
+  scrimAction: '#f5836b',
+  // Sender avatars: soft tints that keep navy initials readable (contrast > 9:1).
+  avatars: ['#fbe1d8', '#dfe8f6', '#fbefc7', '#dcefe2', '#ece3f3', '#f4ece4'] as string[],
+  avatarInk: '#1d2238',
 }
 
 export type Colors = typeof light
@@ -49,6 +57,20 @@ export const dark: Colors = {
   warnBg: '#3a2a19',
   warnInk: '#f0a96b',
   warnText: '#f3c79c',
+  okBg: '#1d3a2a',
+  okInk: '#8fd6a8',
+  scrim: 'rgba(238,240,245,0.96)',
+  onScrim: '#1d2238',
+  scrimAction: '#b8472f',
+  avatars: ['#5a3a35', '#2a3d60', '#4f4320', '#2a4a37', '#43355a', '#3a3f55'],
+  avatarInk: '#ffffff',
+}
+
+/** A stable avatar tint for a sender, so the same person always gets the same colour. */
+export function avatarColor(c: Colors, key: string): string {
+  let h = 0
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0
+  return c.avatars[Math.abs(h) % c.avatars.length]
 }
 
 export function useColors(): Colors {

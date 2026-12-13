@@ -1,0 +1,261 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance,
+} from 'react-native'
+import { Stack, useNavigation, usePreventRemove, useRouter } from 'expo-router'
+import * as Haptics from 'expo-haptics'
+import { parseAddressList, type Identity } from '@tbi/jmap'
+import { mail } from '../lib/api'
+import { errorText } from '../lib/errors'
+import { MAX_ATTACHMENTS_MB, pickFiles, uploadFile } from '../lib/files'
+import { fmtSize, type OutgoingAttachment } from '../lib/message'
+import { useSession } from '../lib/session'
+import { useThemedStyles, type Colors } from '../lib/theme'
+import { Icon } from '../components/Icon'
+import { IconButton, Notice } from '../components/ui'
+
+type Item = OutgoingAttachment & { key: string; uploading?: boolean }
+
+export default function ComposeScreen() {
+  const { c, s } = useThemedStyles(makeStyles)
+  const router = useRouter()
+  const navigation = useNavigation()
+  const { me, composeInit, notify, refresh } = useSession()
+  const [init] = useState(composeInit)
+  const [identities, setIdentities] = useState<Identity[]>([])
+  const [from, setFrom] = useState(init.from ?? me.login)
+  const [to, setTo] = useState(init.to ?? '')
+  const [cc, setCc] = useState(init.cc ?? '')
+  const [bcc, setBcc] = useState('')
+  const [showCc, setShowCc] = useState(!!init.cc)
+  const [showBcc, setShowBcc] = useState(false)
+  const [subject, setSubject] = useState(init.subject ?? '')
+  const [text, setText] = useState(init.text ?? '')
+  const [files, setFiles] = useState<Item[]>(() => (init.attachments ?? []).map((a) => ({ ...a, key: a.blobId })))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [sent, setSent] = useState(false)
+  // The body a new message starts with (the signature arrives a moment later).
+  const [startText, setStartText] = useState(init.text ?? '')
+  const bodyRef = useRef<TextInputInstance>(null)
+
+  // Every address I own can send: identities plus aliases (an identity is made on first use).
+  const fromOptions = [...new Set([...me.addresses, ...identities.map((i) => i.email.toLowerCase())])]
+
+  useEffect(() => {
+    mail.identities().then((ids) => {
+      setIdentities(ids)
+      const sig = ids[0]?.textSignature
+      if (sig && !init.text) {
+        const withSig = `\n\n-- \n${sig}`
+        setStartText(withSig)
+        setText((cur) => (cur ? cur : withSig))
+      }
+    }).catch(() => {})
+  }, [init.text])
+
+  // A reply starts in the message body, above the quote.
+  useEffect(() => {
+    if (!init.to) return
+    const t = setTimeout(() => {
+      bodyRef.current?.focus()
+      bodyRef.current?.setSelection(0, 0)
+    }, 350)
+    return () => clearTimeout(t)
+  }, [init.to])
+
+  const dirty = !sent && (to !== (init.to ?? '') || cc !== (init.cc ?? '') || !!bcc || subject !== (init.subject ?? '')
+    || text !== startText || files.length !== (init.attachments?.length ?? 0))
+
+  // Swipe down, Cancel and the Android back button all ask before a draft is lost.
+  usePreventRemove(dirty, ({ data }) => {
+    Alert.alert('Discard this message?', 'Your changes will be lost.', [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: () => navigation.dispatch(data.action) },
+    ])
+  })
+
+  /** Leaves the composer. When it was opened directly (from a link) there is no screen to go back to. */
+  const close = useCallback(() => {
+    if (router.canGoBack()) router.back()
+    else router.replace('/')
+  }, [router])
+
+  useEffect(() => {
+    if (sent) close()
+  }, [sent, close])
+
+  async function attach() {
+    setError('')
+    const picked = await pickFiles().catch((e) => { setError(errorText(e)); return [] })
+    if (!picked.length) return
+    const size = files.reduce((n, a) => n + a.size, 0) + picked.reduce((n, f) => n + (f.size ?? 0), 0)
+    if (size > MAX_ATTACHMENTS_MB * 1024 * 1024) return setError(`Attachments are limited to ${MAX_ATTACHMENTS_MB} MB per message.`)
+    for (const f of picked) {
+      const key = `${f.uri}-${Date.now()}`
+      setFiles((cur) => [...cur, { key, blobId: '', name: f.name, type: f.type || 'application/octet-stream', size: f.size ?? 0, uploading: true }])
+      try {
+        const a = await uploadFile(f)
+        setFiles((cur) => cur.map((x) => (x.key === key ? { ...a, key } : x)))
+      } catch (e) {
+        setFiles((cur) => cur.filter((x) => x.key !== key))
+        setError(`Could not attach ${f.name}: ${errorText(e)}`)
+      }
+    }
+  }
+
+  async function send() {
+    const t = parseAddressList(to), cP = parseAddressList(cc), b = parseAddressList(bcc)
+    const invalid = [...t.invalid, ...cP.invalid, ...b.invalid]
+    if (invalid.length) return setError(`Check these addresses: ${invalid.join(', ')}`)
+    if (!t.valid.length && !cP.valid.length && !b.valid.length) return setError('Add at least one recipient.')
+    if (files.some((f) => f.uploading)) return setError('Wait for the attachments to finish uploading.')
+    if (!subject.trim()) {
+      const go = await new Promise<boolean>((resolve) => Alert.alert('Send without a subject?', undefined, [
+        { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+        { text: 'Send', onPress: () => resolve(true) },
+      ], { cancelable: true, onDismiss: () => resolve(false) }))
+      if (!go) return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const identity = identities.find((i) => i.email.toLowerCase() === from.toLowerCase())
+      const result = await mail.send({
+        from: { name: identity?.name || me.displayName || null, email: from },
+        to: t.valid, cc: cP.valid, bcc: b.valid, subject, text,
+        inReplyTo: init.inReplyTo, references: init.references,
+        attachments: files.map(({ blobId, type, name, size }) => ({ blobId, type, name, size })),
+      })
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
+      if (result.failed.length) {
+        Alert.alert('Not delivered', result.failed.map((f) => `${f.email}: ${f.reason}`).join('\n') +
+          '\n\nThe message is in Sent. Check the address and send it again.')
+      } else {
+        notify('Message sent')
+      }
+      refresh()
+      setSent(true)
+    } catch (e) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {})
+      setError(errorText(e))
+      setBusy(false)
+    }
+  }
+
+  const fieldProps = { placeholderTextColor: c.muted, autoCapitalize: 'none', autoCorrect: false, keyboardType: 'email-address', autoComplete: 'email', textContentType: 'emailAddress' } as const
+
+  return (
+    <KeyboardAvoidingView style={s.fill} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'ios' ? 60 : 0}>
+      {/* iOS 26 wraps header items in Liquid Glass: use native bar buttons there, not React views.
+          Send gets coral text, not a tint: a tint fills the glass and puts white text on coral. */}
+      {Platform.OS === 'ios' ? (
+        <>
+          <Stack.Screen options={{ title: init.title ?? 'New message' }} />
+          <Stack.Toolbar placement="left">
+            <Stack.Toolbar.Button icon="xmark" onPress={close} accessibilityLabel="Cancel" />
+          </Stack.Toolbar>
+          <Stack.Toolbar placement="right">
+            <Stack.Toolbar.Button style={{ color: c.link, fontWeight: '700' }} disabled={busy} onPress={send} accessibilityLabel="Send">{busy ? 'Sending…' : 'Send'}</Stack.Toolbar.Button>
+          </Stack.Toolbar>
+        </>
+      ) : (
+        <Stack.Screen options={{
+          title: init.title ?? 'New message',
+          headerLeft: () => (
+            <Pressable onPress={close} hitSlop={10} accessibilityRole="button" accessibilityLabel="Cancel" style={s.headerBtn}>
+              <Icon name="close" size={22} color={c.ink} strokeWidth={2} />
+            </Pressable>
+          ),
+          headerRight: () => (
+            <Pressable onPress={send} disabled={busy} accessibilityRole="button" accessibilityLabel="Send" testID="send"
+              style={({ pressed }) => [s.send, (pressed || busy) && { opacity: 0.7 }]}>
+              {busy ? <ActivityIndicator color={c.onCoral} /> : <Icon name="send" size={18} color={c.onCoral} strokeWidth={2} />}
+              <Text style={s.sendText}>{busy ? 'Sending' : 'Send'}</Text>
+            </Pressable>
+          ),
+        }} />
+      )}
+      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" contentContainerStyle={{ flexGrow: 1 }}>
+        {fromOptions.length > 1 && (
+          <View style={s.row}>
+            <Text style={s.rowLabel}>From</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 16 }}>
+              {fromOptions.map((a) => (
+                <Pressable key={a} onPress={() => setFrom(a)} accessibilityRole="radio" accessibilityState={{ selected: from === a }}
+                  style={[s.chip, from === a && s.chipActive]}>
+                  <Text style={[s.chipText, from === a && s.chipTextActive]}>{a}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        )}
+        <View style={s.row}>
+          <Text style={s.rowLabel}>To</Text>
+          <TextInput {...fieldProps} style={s.input} value={to} onChangeText={setTo} autoFocus={!init.to} accessibilityLabel="To" testID="to" />
+          {!showCc && <Pressable onPress={() => setShowCc(true)} hitSlop={8}><Text style={s.toggle}>Cc</Text></Pressable>}
+          {!showBcc && <Pressable onPress={() => setShowBcc(true)} hitSlop={8}><Text style={s.toggle}>Bcc</Text></Pressable>}
+        </View>
+        {showCc && (
+          <View style={s.row}>
+            <Text style={s.rowLabel}>Cc</Text>
+            <TextInput {...fieldProps} style={s.input} value={cc} onChangeText={setCc} autoFocus={!init.cc} accessibilityLabel="Cc" />
+          </View>
+        )}
+        {showBcc && (
+          <View style={s.row}>
+            <Text style={s.rowLabel}>Bcc</Text>
+            <TextInput {...fieldProps} style={s.input} value={bcc} onChangeText={setBcc} autoFocus accessibilityLabel="Bcc" />
+          </View>
+        )}
+        <View style={s.row}>
+          <TextInput placeholderTextColor={c.muted} style={[s.input, s.subject]} placeholder="Subject" value={subject}
+            onChangeText={setSubject} accessibilityLabel="Subject" testID="subject" />
+          <IconButton name="clip" label="Attach files" onPress={attach} color={c.muted} />
+        </View>
+
+        {!!error && <View style={{ padding: 12 }}><Notice kind="error">{error}</Notice></View>}
+
+        {files.length > 0 && (
+          <View style={s.files}>
+            {files.map((a) => (
+              <View key={a.key} style={s.file}>
+                {a.uploading ? <ActivityIndicator color={c.coral} /> : <Icon name="clip" size={16} color={c.ink2} />}
+                <Text style={s.fileName} numberOfLines={1}>{a.name}</Text>
+                <Text style={s.fileSize}>{a.uploading ? 'Uploading…' : fmtSize(a.size)}</Text>
+                <Pressable onPress={() => setFiles((cur) => cur.filter((x) => x.key !== a.key))} hitSlop={10}
+                  accessibilityRole="button" accessibilityLabel={`Remove ${a.name}`}>
+                  <Icon name="close" size={16} color={c.muted} />
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        )}
+
+        <TextInput ref={bodyRef} placeholderTextColor={c.muted} style={s.body} multiline scrollEnabled={false} placeholder="Message"
+          value={text} onChangeText={setText} textAlignVertical="top" accessibilityLabel="Message" testID="body" />
+      </ScrollView>
+    </KeyboardAvoidingView>
+  )
+}
+
+const makeStyles = (c: Colors) => StyleSheet.create({
+  fill: { flex: 1, backgroundColor: c.surface },
+  headerBtn: { paddingHorizontal: 4, paddingVertical: 6 },
+  send: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: c.coral, borderRadius: 999, paddingHorizontal: 14, height: 36 },
+  sendText: { color: c.onCoral, fontWeight: '700', fontSize: 15 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 16, paddingRight: 8, minHeight: 52, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line },
+  rowLabel: { color: c.muted, fontSize: 15, width: 44 },
+  input: { flex: 1, color: c.ink, fontSize: 16, paddingVertical: 12 },
+  subject: { fontWeight: '600' },
+  toggle: { color: c.link, fontWeight: '600', fontSize: 15, paddingHorizontal: 6 },
+  chip: { paddingHorizontal: 12, height: 32, borderRadius: 999, backgroundColor: c.sand, justifyContent: 'center' },
+  chipActive: { backgroundColor: c.activeBg },
+  chipText: { color: c.ink2, fontSize: 14 },
+  chipTextActive: { color: c.activeInk, fontWeight: '700' },
+  files: { padding: 12, gap: 8 },
+  file: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: c.sand, borderRadius: 10, paddingHorizontal: 12, height: 44 },
+  fileName: { flex: 1, color: c.ink, fontSize: 14, fontWeight: '500' },
+  fileSize: { color: c.muted, fontSize: 12 },
+  body: { flex: 1, minHeight: 240, color: c.ink, fontSize: 16, lineHeight: 23, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 40 },
+})

@@ -20,9 +20,14 @@ export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn
 }
 
+/** The bearer header, for requests made outside the shared client (file downloads and uploads). */
+export function authHeaders(): Record<string, string> {
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
 const transport: Transport = {
   baseUrl: API_URL,
-  headers: (): Record<string, string> => (token ? { Authorization: `Bearer ${token}` } : {}),
+  headers: authHeaders,
   onUnauthorized: () => onUnauthorized(),
 }
 
@@ -55,11 +60,14 @@ async function keep(r: SignedIn): Promise<Me> {
   return r.user
 }
 
-export async function signOut() {
-  try {
-    await api.logout()
-  } catch {
-    /* already invalid */
+/** Forgets the session on this device. Pass remote=false when the server already ended it. */
+export async function signOut(remote = true) {
+  if (remote) {
+    try {
+      await api.logout()
+    } catch {
+      /* already invalid */
+    }
   }
   token = null
   mail.reset()
