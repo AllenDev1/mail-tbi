@@ -141,7 +141,7 @@ function Menu({ content, close, width }: { content: SidebarContent | null; close
   return (
     <View style={[s.menu, { width, paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 }]}>
       <View style={s.brand}>
-        <Image source={require('../../assets/logo-mark.png')} style={s.logo} resizeMode="contain" />
+        <View style={s.lead}><Image source={require('../../assets/logo-mark.png')} style={s.logo} resizeMode="contain" /></View>
         <Text style={s.brandText} numberOfLines={2}><Text style={s.brandBold}>The Brilliant Ideas</Text> Mail</Text>
       </View>
 
@@ -160,7 +160,7 @@ function Menu({ content, close, width }: { content: SidebarContent | null; close
             accessibilityRole="button" accessibilityState={{ selected: v.active }}
             accessibilityLabel={`${v.label}${v.unread ? `, ${v.unread} unread` : ''}`}
             style={({ pressed }) => [s.row, v.active && s.rowActive, pressed && !v.active && { backgroundColor: c.sand }]}>
-            <Icon name={v.icon} size={22} color={v.active ? c.activeInk : c.ink2} />
+            <View style={s.lead}><Icon name={v.icon} size={22} color={v.active ? c.activeInk : c.ink2} /></View>
             <Text style={[s.rowText, v.active && s.rowTextActive]} numberOfLines={1}>{v.label}</Text>
             {v.unread > 0 && <Text style={[s.unread, v.active && s.rowTextActive]}>{v.unread > 999 ? '999+' : v.unread}</Text>}
           </Pressable>
@@ -168,7 +168,7 @@ function Menu({ content, close, width }: { content: SidebarContent | null; close
         <View style={s.divider} />
         <Pressable onPress={account} accessibilityRole="button"
           style={({ pressed }) => [s.row, pressed && { backgroundColor: c.sand }]}>
-          <Icon name="shield" size={22} color={c.ink2} />
+          <View style={s.lead}><Icon name="shield" size={22} color={c.ink2} /></View>
           <Text style={s.rowText} numberOfLines={1}>Account and settings</Text>
         </Pressable>
       </ScrollView>
@@ -186,19 +186,22 @@ const makeStyles = (c: Colors) => StyleSheet.create({
   },
   cardInner: { flex: 1, overflow: 'hidden' },
   menu: { flex: 1, paddingHorizontal: 10 },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingBottom: 18 },
+  // Every row: the same padding, then a 40-wide slot for its logo, avatar or icon, then the text,
+  // so the logo, avatar and icons share a centre line and all the text starts in one column.
+  lead: { width: 40, alignItems: 'center', justifyContent: 'center' },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 12, paddingBottom: 18 },
   logo: { width: 30, height: 36 },
   brandText: { flexShrink: 1, fontSize: 16, color: c.muted },
   brandBold: { fontWeight: '800', color: c.ink },
-  me: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 16 },
+  me: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 16 },
   meName: { fontSize: 15, fontWeight: '700', color: c.ink },
   meLogin: { fontSize: 13, color: c.muted },
   list: { paddingTop: 12, paddingBottom: 8, gap: 2 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 50, paddingHorizontal: 14, borderRadius: 25 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 50, paddingHorizontal: 12, borderRadius: 25 },
   rowActive: { backgroundColor: c.activeBg },
   rowText: { flex: 1, fontSize: 16, fontWeight: '600', color: c.ink2 },
   rowTextActive: { color: c.activeInk, fontWeight: '700' },
   unread: { fontSize: 14, fontWeight: '700', color: c.ink2 },
-  divider: { height: StyleSheet.hairlineWidth, backgroundColor: c.line, marginVertical: 10, marginHorizontal: 14 },
-  foot: { paddingHorizontal: 14, paddingTop: 8, fontSize: 12, color: c.muted },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: c.line, marginVertical: 10, marginHorizontal: 12 },
+  foot: { paddingHorizontal: 12, paddingTop: 8, fontSize: 12, color: c.muted },
 })
