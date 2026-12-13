@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance,
 } from 'react-native'
-import { Stack, useNavigation, usePreventRemove, useRouter } from 'expo-router'
+import { Stack, usePreventRemove, useRouter } from 'expo-router'
 import { useHeaderHeight } from 'expo-router/react-navigation'
 import * as Haptics from 'expo-haptics'
 import { parseAddressList, type Identity } from '@tbi/jmap'
@@ -24,7 +24,6 @@ type Item = OutgoingAttachment & { key: string; uploading?: boolean }
 export default function ComposeScreen() {
   const { c, s } = useThemedStyles(makeStyles)
   const router = useRouter()
-  const navigation = useNavigation()
   const { me, composeInit, notify, refresh } = useSession()
   const [init] = useState(composeInit)
   const [identities, setIdentities] = useState<Identity[]>([])
@@ -75,14 +74,17 @@ export default function ComposeScreen() {
 
   const [initTo] = useState(() => recipientsText(recipientsFrom(init.to)))
   const [initCc] = useState(() => recipientsText(recipientsFrom(init.cc)))
-  const dirty = !sent && (recipientsText(to) !== initTo || recipientsText(cc) !== initCc || !!recipientsText(bcc) || subject !== (init.subject ?? '')
+  // Set by Discard, so the screen can go without asking again.
+  const [discarded, setDiscarded] = useState(false)
+  const dirty = !sent && !discarded && (recipientsText(to) !== initTo || recipientsText(cc) !== initCc || !!recipientsText(bcc) || subject !== (init.subject ?? '')
     || text !== startText || files.length !== (init.attachments?.length ?? 0))
 
   // Swipe down, Cancel and the Android back button all ask before a draft is lost.
-  usePreventRemove(dirty, ({ data }) => {
+  // Expo Router blocks a re-dispatched action too: Discard lets go of the screen, then repeats it.
+  usePreventRemove(dirty, ({ repeat }) => {
     alert('Discard this message?', 'Your changes will be lost.', [
       { text: 'Keep editing', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: () => navigation.dispatch(data.action) },
+      { text: 'Discard', style: 'destructive', onPress: () => { setDiscarded(true); repeat() } },
     ])
   })
 
