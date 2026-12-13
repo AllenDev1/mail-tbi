@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import type { Me } from '@tbi/jmap'
 import { api, errorText } from '../lib'
+import { PasswordInput } from './PasswordInput'
 
 export function Login({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
   const [email, setEmail] = useState('')
@@ -71,7 +72,7 @@ export function Login({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
             </label>
             <label>
               Password
-              <input type="password" autoComplete="current-password" required value={password}
+              <PasswordInput autoComplete="current-password" required value={password}
                 onChange={(e) => setPassword(e.target.value)} />
             </label>
           </>

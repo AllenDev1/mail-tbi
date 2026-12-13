@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { renderSVG } from 'uqr'
 import type { AppPassword, MailServerSettings, Me, NewAppPassword } from '@tbi/jmap'
 import { api, errorText } from '../lib'
+import { PasswordInput } from './PasswordInput'
 
 /** Account security: password, two-step sign-in, sessions. */
 export function Account({ me, onChanged, onSignedOutEverywhere }: {
@@ -57,13 +58,13 @@ function ChangePassword() {
       <h3>Password</h3>
       <form className="form" onSubmit={submit}>
         <label>Current password
-          <input type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
+          <PasswordInput autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
         </label>
         <label>New password
-          <input type="password" autoComplete="new-password" required minLength={12} value={next} onChange={(e) => setNext(e.target.value)} />
+          <PasswordInput autoComplete="new-password" required minLength={12} value={next} onChange={(e) => setNext(e.target.value)} />
         </label>
         <label>New password again
-          <input type="password" autoComplete="new-password" required minLength={12} value={again} onChange={(e) => setAgain(e.target.value)} />
+          <PasswordInput autoComplete="new-password" required minLength={12} value={again} onChange={(e) => setAgain(e.target.value)} />
         </label>
         <p className="muted small">At least 12 characters. A short sentence is easier to remember than symbols.</p>
         {msg && <div className={`notice ${msg.kind}`}>{msg.text}</div>}
@@ -152,7 +153,7 @@ function TwoFactor({ onChanged }: { onChanged: () => void }) {
       {step.s === 'password' && (
         <form className="form" onSubmit={begin}>
           <label>Confirm your password
-            <input type="password" autoComplete="current-password" required autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
+            <PasswordInput autoComplete="current-password" required autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
           </label>
           <div className="row-btns">
             <button className="btn primary" disabled={busy}>Continue</button>
@@ -210,7 +211,7 @@ function TwoFactor({ onChanged }: { onChanged: () => void }) {
       {step.s === 'disable' && (
         <form className="form" onSubmit={disable}>
           <label>Password
-            <input type="password" autoComplete="current-password" required autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
+            <PasswordInput autoComplete="current-password" required autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
           </label>
           <label>Code from your app (or a recovery code)
             <input autoComplete="one-time-code" required value={code} onChange={(e) => setCode(e.target.value)} />
@@ -319,7 +320,7 @@ function MailApps({ login, twoFactor }: { login: string; twoFactor: boolean }) {
             <input required maxLength={64} autoFocus placeholder="Outlook on my laptop" value={name} onChange={(e) => setName(e.target.value)} />
           </label>
           <label>Confirm your password
-            <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+            <PasswordInput autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
           </label>
           <div className="row-btns">
             <button className="btn primary" disabled={busy}>{busy ? 'Creating…' : 'Create'}</button>

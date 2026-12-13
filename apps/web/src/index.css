@@ -168,6 +168,12 @@ input:focus, select:focus, textarea:focus { border-color: var(--focus); box-shad
 .fine { font-size: 12px; color: var(--muted); text-align: center; }
 @media (max-width: 800px) { .login { grid-template-columns: 1fr; } .login-art { display: none; } }
 
+/* password input with a show/hide button inside its right edge */
+.password-field { position: relative; display: flex; }
+.password-field input { flex: 1; min-width: 0; padding-right: 44px; }
+.password-field .icon-btn { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+.password-field .icon-btn:hover:not(:disabled) { color: var(--ink-2); }
+
 /* ---- app shell */
 .app {
   height: 100vh; display: grid;
