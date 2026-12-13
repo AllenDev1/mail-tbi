@@ -1,5 +1,5 @@
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useThemedStyles, type Colors } from '../lib/theme'
 import { Icon, type IconName } from './Icon'
 
@@ -10,14 +10,26 @@ export interface SheetOption {
   onPress: () => void
 }
 
+type Props = { title?: string; subtitle?: string; options: SheetOption[] | null; onClose: () => void }
+
 /** A bottom sheet of actions; the same on iOS and Android, with icons. */
-export function ActionSheet({ title, subtitle, options, onClose }: {
-  title?: string; subtitle?: string; options: SheetOption[] | null; onClose: () => void
-}) {
+export function ActionSheet(props: Props) {
+  // The Modal is its own window on Android: the app's safe-area insets read 0 inside it,
+  // which put the last option under the gesture bar. Its own provider measures the Modal.
+  return (
+    <Modal visible={!!props.options} transparent animationType="fade" onRequestClose={props.onClose} statusBarTranslucent navigationBarTranslucent>
+      <SafeAreaProvider>
+        <Sheet {...props} />
+      </SafeAreaProvider>
+    </Modal>
+  )
+}
+
+function Sheet({ title, subtitle, options, onClose }: Props) {
   const { c, s } = useThemedStyles(makeStyles)
   const insets = useSafeAreaInsets()
   return (
-    <Modal visible={!!options} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
+    <>
       <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel="Close menu" accessibilityRole="button" />
       <View style={[s.sheet, { paddingBottom: insets.bottom + 8 }]} accessibilityViewIsModal>
         <View style={s.grabber} />
@@ -35,7 +47,7 @@ export function ActionSheet({ title, subtitle, options, onClose }: {
           </Pressable>
         ))}
       </View>
-    </Modal>
+    </>
   )
 }
 

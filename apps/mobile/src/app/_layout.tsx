@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ActivityIndicator, Image, View } from 'react-native'
+import { ActivityIndicator, Image, Platform, View } from 'react-native'
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
@@ -29,7 +29,7 @@ export default function RootLayout() {
 
   const navTheme = useMemo(() => {
     const base = c === dark ? DarkTheme : DefaultTheme
-    return { ...base, colors: { ...base.colors, primary: c.link, background: c.paper, card: c.paper, text: c.ink, border: c.line } }
+    return { ...base, colors: { ...base.colors, primary: c.link, background: c.surface, card: c.surface, text: c.ink, border: c.line } }
   }, [c])
 
   let body
@@ -45,18 +45,21 @@ export default function RootLayout() {
   } else {
     body = (
       <SessionProvider me={me} setMe={setMe} signOut={signOut}>
+        {/* Each header matches its screen's background, so the bar and the page read as one surface. */}
         <Stack screenOptions={{
-          headerStyle: { backgroundColor: c.paper },
+          headerStyle: { backgroundColor: c.surface },
           headerTintColor: c.link,
           headerTitleStyle: { color: c.ink, fontWeight: '700' },
           headerShadowVisible: false,
           headerBackButtonDisplayMode: 'minimal',
           contentStyle: { backgroundColor: c.surface },
         }}>
-          <Stack.Screen name="index" options={{ headerShown: false }} />
+          <Stack.Screen name="index" options={{ headerShown: Platform.OS === 'ios', title: 'Inbox' }} />
           <Stack.Screen name="thread/[id]" options={{ title: '' }} />
-          <Stack.Screen name="compose" options={{ presentation: 'modal', title: 'New message' }} />
-          <Stack.Screen name="account" options={{ title: 'Account', presentation: 'card', contentStyle: { backgroundColor: c.paper } }} />
+          {/* iOS pushes the composer so it zooms out of the Compose button and back into it: presented as a modal,
+              it slid up instead of zooming. Android keeps the slide-up modal. */}
+          <Stack.Screen name="compose" options={{ presentation: Platform.OS === 'ios' ? 'card' : 'modal', headerBackVisible: false, title: 'New message' }} />
+          <Stack.Screen name="account" options={{ title: 'Account', presentation: 'card', headerStyle: { backgroundColor: c.paper }, contentStyle: { backgroundColor: c.paper } }} />
         </Stack>
         <Snackbar />
       </SessionProvider>

@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance,
+  ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance,
 } from 'react-native'
 import { Stack, useNavigation, usePreventRemove, useRouter } from 'expo-router'
+import { useHeaderHeight } from 'expo-router/react-navigation'
 import * as Haptics from 'expo-haptics'
 import { parseAddressList, type Identity } from '@tbi/jmap'
 import { mail } from '../lib/api'
 import { errorText } from '../lib/errors'
-import { MAX_ATTACHMENTS_MB, pickFiles, uploadFile } from '../lib/files'
+import { MAX_ATTACHMENTS_MB, pickFiles, pickPhotos, uploadFile, type Picked } from '../lib/files'
 import { fmtSize, type OutgoingAttachment } from '../lib/message'
 import { useSession } from '../lib/session'
 import { useThemedStyles, type Colors } from '../lib/theme'
+import { ActionSheet, type SheetOption } from '../components/ActionSheet'
 import { Icon } from '../components/Icon'
 import { IconButton, Notice } from '../components/ui'
 
@@ -76,6 +78,7 @@ export default function ComposeScreen() {
   })
 
   /** Leaves the composer. When it was opened directly (from a link) there is no screen to go back to. */
+  const headerHeight = useHeaderHeight()
   const close = useCallback(() => {
     if (router.canGoBack()) router.back()
     else router.replace('/')
@@ -85,15 +88,25 @@ export default function ComposeScreen() {
     if (sent) close()
   }, [sent, close])
 
-  async function attach() {
+  // Android: the same Photos / Files choice as the iOS header menu. The photo picker
+  // has its own close button; the Files screen is left with the system Back gesture.
+  const [attachMenu, setAttachMenu] = useState<SheetOption[] | null>(null)
+  const attachOptions: SheetOption[] = [
+    { label: 'Photos and videos', icon: 'image', onPress: () => void attach('photos') },
+    { label: 'Files', icon: 'folder', onPress: () => void attach('files') },
+  ]
+
+  async function attach(from: 'files' | 'photos' = 'files') {
     setError('')
-    const picked = await pickFiles().catch((e) => { setError(errorText(e)); return [] })
+    // The system picker takes a moment to come up: drop the keyboard now so the tap shows.
+    Keyboard.dismiss()
+    const picked = await (from === 'photos' ? pickPhotos() : pickFiles()).catch((e): Picked[] => { setError(errorText(e)); return [] })
     if (!picked.length) return
-    const size = files.reduce((n, a) => n + a.size, 0) + picked.reduce((n, f) => n + (f.size ?? 0), 0)
+    const size = files.reduce((n, a) => n + a.size, 0) + picked.reduce((n, f) => n + f.size, 0)
     if (size > MAX_ATTACHMENTS_MB * 1024 * 1024) return setError(`Attachments are limited to ${MAX_ATTACHMENTS_MB} MB per message.`)
     for (const f of picked) {
-      const key = `${f.uri}-${Date.now()}`
-      setFiles((cur) => [...cur, { key, blobId: '', name: f.name, type: f.type || 'application/octet-stream', size: f.size ?? 0, uploading: true }])
+      const key = `${f.file.uri}-${Date.now()}`
+      setFiles((cur) => [...cur, { key, blobId: '', name: f.name, type: f.type, size: f.size, uploading: true }])
       try {
         const a = await uploadFile(f)
         setFiles((cur) => cur.map((x) => (x.key === key ? { ...a, key } : x)))
@@ -146,16 +159,21 @@ export default function ComposeScreen() {
   const fieldProps = { placeholderTextColor: c.muted, autoCapitalize: 'none', autoCorrect: false, keyboardType: 'email-address', autoComplete: 'email', textContentType: 'emailAddress' } as const
 
   return (
-    <KeyboardAvoidingView style={s.fill} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'ios' ? 60 : 0}>
+    <KeyboardAvoidingView style={s.fill} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'ios' ? headerHeight : 0}>
       {/* iOS 26 wraps header items in Liquid Glass: use native bar buttons there, not React views.
           Send gets coral text, not a tint: a tint fills the glass and puts white text on coral. */}
       {Platform.OS === 'ios' ? (
         <>
-          <Stack.Screen options={{ title: init.title ?? 'New message' }} />
+          {/* With unsent changes, closing goes through the X and its discard prompt, not a swipe. */}
+          <Stack.Screen options={{ title: init.title ?? 'New message', gestureEnabled: !dirty }} />
           <Stack.Toolbar placement="left">
             <Stack.Toolbar.Button icon="xmark" onPress={close} accessibilityLabel="Cancel" />
           </Stack.Toolbar>
           <Stack.Toolbar placement="right">
+            <Stack.Toolbar.Menu icon="paperclip" accessibilityLabel="Attach">
+              <Stack.Toolbar.MenuAction icon="photo.on.rectangle" onPress={() => attach('photos')}>Photos and videos</Stack.Toolbar.MenuAction>
+              <Stack.Toolbar.MenuAction icon="folder" onPress={() => attach('files')}>Files</Stack.Toolbar.MenuAction>
+            </Stack.Toolbar.Menu>
             <Stack.Toolbar.Button style={{ color: c.link, fontWeight: '700' }} disabled={busy} onPress={send} accessibilityLabel="Send">{busy ? 'Sending…' : 'Send'}</Stack.Toolbar.Button>
           </Stack.Toolbar>
         </>
@@ -163,16 +181,20 @@ export default function ComposeScreen() {
         <Stack.Screen options={{
           title: init.title ?? 'New message',
           headerLeft: () => (
-            <Pressable onPress={close} hitSlop={10} accessibilityRole="button" accessibilityLabel="Cancel" style={s.headerBtn}>
+            <Pressable onPress={close} hitSlop={6} accessibilityRole="button" accessibilityLabel="Cancel" style={s.closeBtn}
+              android_ripple={{ color: c.line, borderless: true, radius: 22 }}>
               <Icon name="close" size={22} color={c.ink} strokeWidth={2} />
             </Pressable>
           ),
           headerRight: () => (
-            <Pressable onPress={send} disabled={busy} accessibilityRole="button" accessibilityLabel="Send" testID="send"
-              style={({ pressed }) => [s.send, (pressed || busy) && { opacity: 0.7 }]}>
-              {busy ? <ActivityIndicator color={c.onCoral} /> : <Icon name="send" size={18} color={c.onCoral} strokeWidth={2} />}
-              <Text style={s.sendText}>{busy ? 'Sending' : 'Send'}</Text>
-            </Pressable>
+            <View style={s.headerActions}>
+              <IconButton name="clip" label="Attach" onPress={() => setAttachMenu(attachOptions)} color={c.ink} />
+              <Pressable onPress={send} disabled={busy} accessibilityRole="button" accessibilityLabel="Send" testID="send"
+                style={({ pressed }) => [s.send, (pressed || busy) && { opacity: 0.7 }]}>
+                {busy ? <ActivityIndicator color={c.onCoral} /> : <Icon name="send" size={18} color={c.onCoral} strokeWidth={2} />}
+                <Text style={s.sendText}>{busy ? 'Sending' : 'Send'}</Text>
+              </Pressable>
+            </View>
           ),
         }} />
       )}
@@ -211,7 +233,6 @@ export default function ComposeScreen() {
         <View style={s.row}>
           <TextInput placeholderTextColor={c.muted} style={[s.input, s.subject]} placeholder="Subject" value={subject}
             onChangeText={setSubject} accessibilityLabel="Subject" testID="subject" />
-          <IconButton name="clip" label="Attach files" onPress={attach} color={c.muted} />
         </View>
 
         {!!error && <View style={{ padding: 12 }}><Notice kind="error">{error}</Notice></View>}
@@ -235,13 +256,16 @@ export default function ComposeScreen() {
         <TextInput ref={bodyRef} placeholderTextColor={c.muted} style={s.body} multiline scrollEnabled={false} placeholder="Message"
           value={text} onChangeText={setText} textAlignVertical="top" accessibilityLabel="Message" testID="body" />
       </ScrollView>
+      <ActionSheet title="Attach" options={attachMenu} onClose={() => setAttachMenu(null)} />
     </KeyboardAvoidingView>
   )
 }
 
 const makeStyles = (c: Colors) => StyleSheet.create({
   fill: { flex: 1, backgroundColor: c.surface },
-  headerBtn: { paddingHorizontal: 4, paddingVertical: 6 },
+  // A round button with space before the title, so the X doesn't read as part of "New message".
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  closeBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: c.sand, alignItems: 'center', justifyContent: 'center', marginRight: 16 },
   send: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: c.coral, borderRadius: 999, paddingHorizontal: 14, height: 36 },
   sendText: { color: c.onCoral, fontWeight: '700', fontSize: 15 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 16, paddingRight: 8, minHeight: 52, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line },

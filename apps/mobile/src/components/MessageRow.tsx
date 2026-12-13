@@ -98,7 +98,7 @@ function MessageRowImpl({ email: e, outgoing, onOpen, onLongPress, onStar, start
           <View style={s.line}>
             <View style={{ flex: 1, gap: 2 }}>
               <Text numberOfLines={1} style={[s.subject, unread && s.strong]}>{e.subject || '(no subject)'}</Text>
-              <Text numberOfLines={2} style={s.preview}>{e.preview}</Text>
+              <Text numberOfLines={2} style={s.preview}>{e.preview.replace(/\s+/g, ' ').trim()}</Text>
             </View>
             <Pressable onPress={() => onStar(e)} hitSlop={12} accessibilityRole="button" accessibilityLabel={flagged ? 'Unstar' : 'Star'}
               style={s.star}>

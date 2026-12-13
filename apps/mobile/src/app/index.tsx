@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ActivityIndicator, Alert, FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Alert, FlatList, Image, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native'
-import { useRouter } from 'expo-router'
+import { Link, Stack, useRouter } from 'expo-router'
+import type { SearchBarCommands } from 'react-native-screens'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Haptics from 'expo-haptics'
 import { displayName, type EmailSummary, type Mailbox } from '@tbi/jmap'
@@ -15,8 +16,10 @@ import { ActionSheet, type SheetOption } from '../components/ActionSheet'
 import { Icon, type IconName } from '../components/Icon'
 import { MessageRow, type SwipeAction } from '../components/MessageRow'
 import { Avatar, Button, EmptyState, Notice, SNACK_SPACE } from '../components/ui'
+import { Glass } from '../components/Glass'
 
 const PAGE = 40
+const IOS = Platform.OS === 'ios'
 
 // Fixed swipe colours: white text on each passes 4.5:1 in both appearances.
 const SWIPE = { archive: '#2e5eaa', trash: '#b3263e', spam: '#a8480f', inbox: '#2e7d4f' }
@@ -45,11 +48,12 @@ export default function InboxScreen() {
   const { c, s } = useThemedStyles(makeStyles)
   const router = useRouter()
   const insets = useSafeAreaInsets()
-  const { me, tick, refresh, compose, perform, hidden, snack, notify } = useSession()
+  const { me, tick, refresh, prepareCompose, perform, hidden, snack, notify } = useSession()
 
   const [mailboxes, setMailboxes] = useState<Mailbox[]>([])
   const [viewKey, setViewKey] = useState('inbox')
   const [searchText, setSearchText] = useState('')
+  const searchBar = useRef<SearchBarCommands>(null)
   const [query, setQuery] = useState('') // applied on submit, not on every keystroke
   const [emails, setEmails] = useState<EmailSummary[]>([])
   const [total, setTotal] = useState(0)
@@ -157,6 +161,7 @@ export default function InboxScreen() {
   function clearSearch() {
     setSearchText('')
     setQuery('')
+    searchBar.current?.clearText()
   }
 
   function chooseView(key: string) {
@@ -249,8 +254,29 @@ export default function InboxScreen() {
 
   // --------------------------------------------------------------- render
 
+  const chips = searching ? null : (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chips} contentContainerStyle={s.chipsInner}>
+      {views.map((v) => {
+        const active = v.key === view.key
+        const unread = v.mailbox && v.mailbox.role !== 'sent' && v.mailbox.role !== 'trash' && v.mailbox.role !== 'drafts' ? v.mailbox.unreadThreads : 0
+        return (
+          <Pressable key={v.key} onPress={() => chooseView(v.key)} accessibilityRole="tab" accessibilityState={{ selected: active }}
+            accessibilityLabel={`${v.label}${unread ? `, ${unread} unread` : ''}`}
+            style={({ pressed }) => pressed && !active && { opacity: 0.7 }}>
+            <Glass style={s.chip} tint={active ? c.activeBg : undefined} fallback={active ? c.activeBg : c.sand} interactive>
+              <Icon name={v.icon} size={16} color={active ? c.activeInk : c.ink2} />
+              <Text style={[s.chipText, active && s.chipTextActive]}>{v.label}</Text>
+              {unread > 0 && <View style={[s.badge, active && s.badgeActive]}><Text style={[s.badgeText, active && s.badgeTextActive]}>{unread > 99 ? '99+' : unread}</Text></View>}
+            </Glass>
+          </Pressable>
+        )
+      })}
+    </ScrollView>
+  )
+
   const header = (
     <View style={s.listHead}>
+      {IOS && chips}
       {searching ? (
         <View style={s.titleRow}>
           <Text style={s.title} numberOfLines={1} accessibilityRole="header">Results</Text>
@@ -273,10 +299,29 @@ export default function InboxScreen() {
 
   return (
     <View style={s.fill}>
-      <View style={[s.top, { paddingTop: insets.top + 6 }]}>
+      {/* iOS: a native header, so its Liquid Glass buttons morph into the next screen's when you open a message,
+          the account page or the composer. Android keeps the drawn top bar. */}
+      {IOS && (
+        <>
+          <Stack.Screen options={{
+            // Solid, not see-through: Expo Router makes a header with a search bar see-through by default,
+            // which puts the list under it and hides the mailbox chips.
+            headerTransparent: false,
+            headerTitle: () => <Image source={require('../../assets/logo-mark.png')} style={s.logo} resizeMode="contain" accessibilityLabel="TBI Mail" /> }} />
+          <Stack.SearchBar ref={searchBar} placeholder="Search mail" placement="integratedButton" allowToolbarIntegration={false}
+            autoCapitalize="none" textColor={c.ink} tintColor={c.link}
+            onChangeText={(e) => setSearchText(e.nativeEvent.text)}
+            onSearchButtonPress={(e) => setQuery(e.nativeEvent.text.trim())}
+            onCancelButtonPress={clearSearch} />
+          <Stack.Toolbar placement="right">
+            <Stack.Toolbar.Button icon="person.crop.circle" onPress={() => router.push('/account')} accessibilityLabel="Account and settings" />
+          </Stack.Toolbar>
+        </>
+      )}
+      {!IOS && <View style={[s.top, { paddingTop: insets.top + 6 }]}>
         <View style={s.bar}>
           <Image source={require('../../assets/logo-mark.png')} style={s.logo} resizeMode="contain" accessibilityLabel="TBI Mail" />
-          <View style={s.search}>
+          <Glass style={s.search}>
             <Icon name="search" size={18} color={c.muted} />
             <TextInput placeholderTextColor={c.muted} style={s.searchInput} placeholder="Search mail" value={searchText}
               onChangeText={setSearchText} returnKeyType="search" onSubmitEditing={runSearch} autoCorrect={false}
@@ -286,29 +331,15 @@ export default function InboxScreen() {
                 <Icon name="close" size={18} color={c.muted} />
               </Pressable>
             )}
-          </View>
+          </Glass>
           <Pressable onPress={() => router.push('/account')} hitSlop={6} accessibilityRole="button" accessibilityLabel="Account and settings" testID="account">
-            <Avatar name={me.displayName || me.login} seed={me.login} size={36} />
+            <Glass style={s.avatarRing} interactive>
+              <Avatar name={me.displayName || me.login} seed={me.login} size={34} />
+            </Glass>
           </Pressable>
         </View>
-        {!searching && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chips} contentContainerStyle={s.chipsInner}>
-            {views.map((v) => {
-              const active = v.key === view.key
-              const unread = v.mailbox && v.mailbox.role !== 'sent' && v.mailbox.role !== 'trash' && v.mailbox.role !== 'drafts' ? v.mailbox.unreadThreads : 0
-              return (
-                <Pressable key={v.key} onPress={() => chooseView(v.key)} accessibilityRole="tab" accessibilityState={{ selected: active }}
-                  accessibilityLabel={`${v.label}${unread ? `, ${unread} unread` : ''}`}
-                  style={({ pressed }) => [s.chip, active && s.chipActive, pressed && !active && { opacity: 0.7 }]}>
-                  <Icon name={v.icon} size={16} color={active ? c.activeInk : c.ink2} />
-                  <Text style={[s.chipText, active && s.chipTextActive]}>{v.label}</Text>
-                  {unread > 0 && <View style={[s.badge, active && s.badgeActive]}><Text style={[s.badgeText, active && s.badgeTextActive]}>{unread > 99 ? '99+' : unread}</Text></View>}
-                </Pressable>
-              )
-            })}
-          </ScrollView>
-        )}
-      </View>
+        {chips}
+      </View>}
 
       <FlatList
         ref={listRef}
@@ -336,11 +367,18 @@ export default function InboxScreen() {
         removeClippedSubviews
       />
 
-      <Pressable style={({ pressed }) => [s.fab, { bottom: insets.bottom + 20 + (snack ? SNACK_SPACE : 0) }, pressed && { transform: [{ scale: 0.96 }] }]}
-        onPress={() => compose()} accessibilityRole="button" accessibilityLabel="Compose" testID="compose">
-        <Icon name="pencil" size={20} color={c.onCoral} strokeWidth={2} />
-        <Text style={s.fabText}>Compose</Text>
-      </Pressable>
+      {/* On iOS 18+ the composer zooms out of this button and back into it when closed. */}
+      <View style={[s.fabWrap, { bottom: insets.bottom + 20 + (snack ? SNACK_SPACE : 0) }]}>
+        <Link href="/compose" asChild onPress={() => prepareCompose()}>
+          <Link.AppleZoom>
+            <Pressable style={s.fab}
+              accessibilityRole="button" accessibilityLabel="Compose" testID="compose">
+              <Icon name="pencil" size={20} color={c.onCoral} strokeWidth={2} />
+              <Text style={s.fabText}>Compose</Text>
+            </Pressable>
+          </Link.AppleZoom>
+        </Link>
+      </View>
 
       <ActionSheet options={sheet?.options ?? null} onClose={() => setSheet(null)}
         title={sheet ? sheet.email.subject || '(no subject)' : undefined}
@@ -351,15 +389,15 @@ export default function InboxScreen() {
 
 const makeStyles = (c: Colors) => StyleSheet.create({
   fill: { flex: 1, backgroundColor: c.surface },
-  top: { backgroundColor: c.paper, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line },
+  top: { backgroundColor: c.surface },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingBottom: 8 },
   logo: { width: 26, height: 31 },
-  search: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.sand, borderRadius: 999, paddingHorizontal: 14, height: 42 },
+  search: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 999, paddingHorizontal: 14, height: 44 },
+  avatarRing: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   searchInput: { flex: 1, color: c.ink, fontSize: 16, paddingVertical: 0 },
   chips: { flexGrow: 0 },
   chipsInner: { paddingHorizontal: 14, paddingBottom: 10, gap: 8 },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 36, borderRadius: 999, backgroundColor: c.sand },
-  chipActive: { backgroundColor: c.activeBg },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 36, borderRadius: 999 },
   chipText: { color: c.ink2, fontWeight: '500', fontSize: 14 },
   chipTextActive: { color: c.activeInk, fontWeight: '700' },
   badge: { minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' },
@@ -372,8 +410,9 @@ const makeStyles = (c: Colors) => StyleSheet.create({
   count: { fontSize: 14, color: c.muted, fontWeight: '600' },
   sep: { height: StyleSheet.hairlineWidth, backgroundColor: c.line, marginLeft: 80 },
   end: { textAlign: 'center', color: c.muted, fontSize: 13, padding: 20 },
+  fabWrap: { position: 'absolute', right: 18 },
   fab: {
-    position: 'absolute', right: 18, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: c.coral, borderRadius: 18,
+    flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: c.coral, borderRadius: 18,
     paddingHorizontal: 20, height: 56, elevation: 4, shadowColor: '#000', shadowOpacity: 0.22, shadowRadius: 10, shadowOffset: { width: 0, height: 4 },
   },
   fabText: { color: c.onCoral, fontWeight: '700', fontSize: 16 },

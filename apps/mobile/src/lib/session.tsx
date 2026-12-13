@@ -33,6 +33,8 @@ interface SessionValue {
   refresh: () => void
   /** Opens the composer with this content. */
   compose: (init?: ComposeInit) => void
+  /** Sets the composer's starting content without opening it, for a Link that navigates itself. */
+  prepareCompose: (init?: ComposeInit) => void
   /** The starting content of the composer that is open (read in a state initializer). */
   composeInit: () => ComposeInit
   /**
@@ -136,17 +138,18 @@ export function SessionProvider({ me, setMe, signOut, children }: {
     return () => { sub.remove(); clearInterval(timer) }
   }, [commit, refresh])
 
+  const prepareCompose = useCallback((init: ComposeInit = {}) => { composeInit.current = init }, [])
   const compose = useCallback((init: ComposeInit = {}) => {
-    composeInit.current = init
+    prepareCompose(init)
     router.push('/compose')
-  }, [router])
+  }, [router, prepareCompose])
 
   // Not cleared on read: StrictMode runs state initializers twice in development.
   const getComposeInit = useCallback(() => composeInit.current, [])
 
   const value = useMemo<SessionValue>(() => ({
-    me, setMe, signOut, tick, refresh, compose, composeInit: getComposeInit, perform, hidden, snack, undo, dismissSnack, notify,
-  }), [me, setMe, signOut, tick, refresh, compose, getComposeInit, perform, hidden, snack, undo, dismissSnack, notify])
+    me, setMe, signOut, tick, refresh, compose, prepareCompose, composeInit: getComposeInit, perform, hidden, snack, undo, dismissSnack, notify,
+  }), [me, setMe, signOut, tick, refresh, compose, prepareCompose, getComposeInit, perform, hidden, snack, undo, dismissSnack, notify])
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
