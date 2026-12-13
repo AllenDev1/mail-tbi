@@ -44,7 +44,7 @@ Fill in `.env`:
 - Produce the two R2 encryption values with:
 
   ```sh
-  docker run --rm rclone/rclone obscure 'A-LONG-RANDOM-SECRET'
+  docker run --rm rclone/rclone:1.76.1 obscure 'A-LONG-RANDOM-SECRET'
   ```
 
 - Set `STALWART_RECOVERY_ADMIN=admin:<random secret>` for the install.
@@ -146,8 +146,7 @@ only at cut-over.
 
 | Task | How |
 |---|---|
-| Update the app | `git pull && docker compose up -d --build` |
-| Upgrade Stalwart | Read its release notes, change `STALWART_VERSION`, run `docker compose up -d stalwart`. Back up first. |
+| Update the app and its images | `git pull && docker compose up -d --build`. Every image is pinned to a version and digest in `docker-compose.yml` and the Dockerfiles; Dependabot proposes updates as pull requests, and CI tests them first. Back up before a Stalwart or Postgres update. |
 | Logs | `docker compose logs -f stalwart api` |
 | Backups | Nightly encrypted `pg_dump` of both databases to `r2crypt:backups/`, kept for 30 days. Mail bodies are already in R2. |
 | List backups | `docker compose exec -T blobcrypt rclone lsl r2crypt:backups` |

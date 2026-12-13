@@ -23,7 +23,7 @@ x-api-env: &api-env
 
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:17.12-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
     restart: unless-stopped
     logging: *logging
     environment:
@@ -54,7 +54,7 @@ services:
   # Encrypting S3 gateway: Stalwart writes plain S3 here; rclone encrypts every
   # object (XSalsa20-Poly1305, keys from .env) before it leaves the server for R2.
   blobcrypt:
-    image: rclone/rclone:latest
+    image: rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134
     restart: unless-stopped
     logging: *logging
     entrypoint: ["/bin/sh", "-c"]
@@ -91,7 +91,7 @@ services:
     mem_limit: 256m
 
   stalwart:
-    image: stalwartlabs/stalwart:${STALWART_VERSION:-v1}
+    image: stalwartlabs/stalwart:v1.2.4@sha256:df7bab393cf4cf35c66358cec777d8329049b523ec0a3846f79741f9136b4518
     restart: unless-stopped
     logging: *logging
     hostname: ${MAIL_HOSTNAME:?}
@@ -180,7 +180,7 @@ services:
 
   # One-shot: `docker compose run --rm certbot certonly ...` (see scripts/renew-certs.sh)
   certbot:
-    image: certbot/certbot:latest
+    image: certbot/certbot:v5.11.0@sha256:4f127fb6dd85678252f90895a50ff724508d0623f159c8c846fb4203a012b430
     profiles: ["tools"]
     volumes:
       - certs:/etc/letsencrypt

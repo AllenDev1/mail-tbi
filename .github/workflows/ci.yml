@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  images:
+    name: Images pinned and buildable
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Every image has a version and a digest
+        run: |
+          bad=$( { grep -nE '^\s*image:' deploy/docker-compose*.yml deploy/rehearsal/*.yml
+                   git ls-files -z '*Dockerfile' | xargs -0 grep -HnE '^FROM '; } | grep -v '@sha256:' || true)
+          if [ -n "$bad" ]; then
+            echo "Images without a pinned digest:"
+            echo "$bad"
+            exit 1
+          fi
+      - name: Build the Nginx image (web app included)
+        run: docker build -f deploy/nginx/Dockerfile -t tbi-nginx .
+      - name: Build the API image
+        run: docker build -t tbi-api backend
+
+  go:
+    name: Go (gofmt, vet, test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then echo "Not gofmt-formatted:"; echo "$unformatted"; exit 1; fi
+      - run: go vet ./...
+      - run: go test ./...
+
+  web:
+    name: Type checks and web build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build:web
+
+  e2e:
+    name: End-to-end against the dev stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Start and provision the dev stack
+        run: |
+          scripts/dev-up.sh > dev-up.log 2>&1 || { cat dev-up.log; exit 1; }
+          # Provisioning prints the throwaway dev admin's password once: hide it from the log.
+          pw=$(sed -n 's/.*created administrator boss@tbi\.test with password: //p' dev-up.log)
+          if [ -z "$pw" ]; then cat dev-up.log; echo "No admin password in the provisioning output"; exit 1; fi
+          echo "::add-mask::$pw"
+          echo "ADMIN_PASSWORD=$pw" >> "$GITHUB_ENV"
+          cat dev-up.log
+      - name: Start the web app (Vite)
+        run: |
+          nohup npm run dev:web > vite.log 2>&1 &
+          for _ in $(seq 60); do
+            curl -sf -o /dev/null http://localhost:5199 && exit 0
+            sleep 1
+          done
+          cat vite.log
+          exit 1
+      - run: npm run test:e2e
+      - name: Logs on failure
+        if: failure()
+        run: |
+          docker compose -f deploy/docker-compose.dev.yml --env-file deploy/.env.dev logs --no-color --tail 200 || true
+          cat vite.log || true

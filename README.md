@@ -41,12 +41,14 @@ See [DEPLOYMENT.md](docs/DEPLOYMENT.md) sections 7 to 9.
 - **No domain has moved from Zoho** ([MIGRATION.md](docs/MIGRATION.md)).
 - **Mobile:** no store builds yet (needs Apple and Google developer accounts), and no push notifications.
 - **Mail apps:** no app passwords yet, so people with two-step sign-in cannot use Outlook, Apple Mail or Thunderbird.
-- **Operations:** no CI on GitHub, and no monitoring or alerts (disk, certificate, backup failures).
+- **Operations:** no monitoring or alerts yet (disk, certificate, backup failures).
 - **Not built:** calendar and contacts screens. Stalwart already serves CalDAV and CardDAV.
-- **Before going live:**
-  - decide how often to back up (with nightly backups, losing the server loses up to a day of mail);
-  - pin the rclone and certbot image versions;
-  - confirm the Stalwart version has the fix for CVE-2026-81036. Its OAuth pages are not reachable from the internet here.
+
+**Decided:**
+
+- Database backups stay nightly. If the server is lost, up to a day of mail received since the last backup can be lost.
+- Every container image is pinned to a version and digest. Dependabot proposes updates, and GitHub Actions tests each one: Go tests, type checks, the web build, image builds and the end-to-end test against the dev stack.
+- Stalwart v1.2.4 is not affected by CVE-2026-81036, the OAuth redirect flaw in Stalwart 0.x up to 0.16.19. Every 1.x release only redirects to a client's registered address.
 
 ## Run it locally
 

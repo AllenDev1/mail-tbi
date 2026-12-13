@@ -6,8 +6,10 @@ cd "$(dirname "$0")/../deploy"
 compose="docker compose -f docker-compose.dev.yml --env-file .env.dev"
 
 if [ ! -f .env.dev ]; then
-  p=$(docker run --rm rclone/rclone obscure dev-crypt-password)
-  s=$(docker run --rm rclone/rclone obscure dev-crypt-salt)
+  # The same pinned rclone image as the blobcrypt service.
+  rclone=$(sed -n "s#^ *image: *\(rclone/rclone:.*\)\$#\1#p" docker-compose.dev.yml)
+  p=$(docker run --rm "$rclone" obscure dev-crypt-password)
+  s=$(docker run --rm "$rclone" obscure dev-crypt-salt)
   printf 'DEV_CRYPT_PASSWORD_OBSCURED=%s\nDEV_CRYPT_SALT_OBSCURED=%s\n' "$p" "$s" > .env.dev
 fi
 [ "${1:-}" = "--reset" ] && $compose down -v

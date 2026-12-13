@@ -118,6 +118,15 @@ cd apps/mobile && npx tsc --noEmit
 npm run build:web
 ```
 
+`npm run typecheck` checks the web and mobile apps, and `npm run test:e2e` runs the e2e test
+(it still needs `ADMIN_PASSWORD`).
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push to `main` and every pull request:
+gofmt, vet and Go tests; type checks and the web build; a check that every image is pinned
+to a digest, and the image builds; and the e2e test against a fresh dev stack. Dependabot
+(`.github/dependabot.yml`) opens weekly update pull requests. It leaves Postgres major versions
+and the Expo SDK packages (React included) to be upgraded by hand.
+
 For an installed server (staging, the dress rehearsal or production), `tests/smoke.ts` and
 `tests/restore-drill.ts` use only public entry points. Their usage is at the top of each
 file and in [DEPLOYMENT.md](DEPLOYMENT.md) sections 7 to 9.
@@ -140,7 +149,7 @@ The dev API listens on `127.0.0.1:8000`. If that port is taken, start it with
 `DEV_API_PORT=8001` and run Vite with `API_URL=http://127.0.0.1:8001 npm run dev:web`.
 
 Without a local Go install, run the backend tests in Docker:
-`docker run --rm -v "$PWD/backend:/src" -w /src golang:1-alpine go test ./...`
+`docker run --rm -v "$PWD/backend:/src" -w /src golang:1.27.5-alpine go test ./...`
 
 ## Mobile builds
 

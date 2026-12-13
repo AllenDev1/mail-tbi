@@ -10,6 +10,11 @@
   "scripts": {
     "dev:web": "npm run dev --workspace apps/web",
     "build:web": "npm run build --workspace apps/web",
-    "mobile": "npm run start --workspace apps/mobile"
+    "mobile": "npm run start --workspace apps/mobile",
+    "typecheck": "npm run typecheck --workspace apps/web && npm run typecheck --workspace apps/mobile",
+    "test:e2e": "tsx tests/e2e.ts"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.16"
   }
 }

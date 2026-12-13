@@ -15,7 +15,7 @@
 
 services:
   fake-r2:
-    image: rclone/rclone:latest
+    image: rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134
     command: ["serve", "s3", "/data", "--addr", ":9000", "--auth-key", "${R2_ACCESS_KEY_ID},${R2_SECRET_ACCESS_KEY}"]
     volumes:
       - fake-r2:/data
@@ -28,7 +28,7 @@ services:
       RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "false"
 
   pebble:
-    image: ghcr.io/letsencrypt/pebble:latest
+    image: ghcr.io/letsencrypt/pebble:2.10.3@sha256:0c81f05db371f436c97fb894bd6d2ab8fc9c8e2ce40f8bef8a8e15941bcd75ef
     environment:
       PEBBLE_VA_ALWAYS_VALID: "1" # no public DNS here: skip the HTTP challenge
       PEBBLE_VA_NOSLEEP: "1"

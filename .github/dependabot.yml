@@ -1,0 +1,61 @@
+# Weekly update pull requests. CI (.github/workflows/ci.yml) runs on each one,
+# including the end-to-end test against the dev stack.
+version: 2
+updates:
+  # Images in the Compose files: Postgres, Stalwart, rclone, certbot, Pebble, Node.
+  - package-ecosystem: docker-compose
+    directories: ["/deploy", "/deploy/rehearsal"]
+    schedule: { interval: weekly }
+    ignore:
+      # A new Postgres major version needs a data migration (pg_upgrade or dump and
+      # restore), so it is done by hand.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+    groups:
+      compose-images:
+        patterns: ["*"]
+        exclude-patterns: ["stalwartlabs/stalwart"]
+
+  # Base images in the Dockerfiles: Go, distroless, Node, Nginx.
+  - package-ecosystem: docker
+    directories: ["/backend", "/deploy/nginx"]
+    schedule: { interval: weekly }
+    groups:
+      base-images:
+        patterns: ["*"]
+
+  - package-ecosystem: gomod
+    directory: /backend
+    schedule: { interval: weekly }
+    groups:
+      go-modules:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    ignore:
+      # Major versions are upgraded by hand.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # The Expo SDK fixes these versions (React included, which the web app
+      # shares); upgrade them together with `npx expo install --fix` when moving
+      # to a new SDK.
+      - dependency-name: "react"
+      - dependency-name: "react-dom"
+      - dependency-name: "expo"
+      - dependency-name: "expo-*"
+      - dependency-name: "@expo/*"
+      - dependency-name: "react-native"
+      - dependency-name: "react-native-*"
+      - dependency-name: "@react-native/*"
+    groups:
+      npm-minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions:
+        patterns: ["*"]
