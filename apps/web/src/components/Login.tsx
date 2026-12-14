@@ -77,7 +77,7 @@ export function Login({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
             </label>
           </>
         )}
-        {error && <Notice kind="error">{error}</Notice>}
+        {error && <Notice kind="error" onDismiss={() => setError('')}>{error}</Notice>}
         <button className="btn primary wide" disabled={busy}>
           {busy ? 'Signing in…' : challenge ? 'Verify' : 'Sign in'}
         </button>

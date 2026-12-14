@@ -105,13 +105,12 @@ function Users({ me }: { me: Me }) {
         <input className="filter" placeholder="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} />
         <button className="btn primary" onClick={() => setCreating(true)}>New account</button>
       </div>
-      {error && <Notice kind="error">{error}</Notice>}
+      {error && <Notice kind="error" onDismiss={users ? () => setError('') : undefined}>{error}</Notice>}
       {secret && (
-        <Notice kind="ok">
+        <Notice kind="ok" onDismiss={() => setSecret(null)}>
           New password for <b>{secret.who}</b>: <code className="secret">{secret.password}</code>{' '}
           <button className="link" onClick={() => navigator.clipboard.writeText(secret.password)}>Copy</button>
-          {' '}· Share it privately. It won't be shown again.{' '}
-          <button className="link" onClick={() => setSecret(null)}>Dismiss</button>
+          {' '}· Share it privately. It won't be shown again.
         </Notice>
       )}
       {creating && <NewUser me={me} onDone={(pw) => { setCreating(false); if (pw) setSecret(pw); reload() }} />}
@@ -187,7 +186,7 @@ function NewUser({ me, onDone }: { me: Me; onDone: (pw?: { who: string; password
       <label>Storage limit (MB)<input type="number" min={0} value={quota} onChange={(e) => setQuota(e.target.value)} /></label>
       <label className="check"><input type="checkbox" checked={isAdmin} onChange={(e) => setIsAdmin(e.target.checked)} /> Administrator</label>
       <p className="muted small">A strong password is generated and shown once after creation.</p>
-      {error && <Notice kind="error">{error}</Notice>}
+      {error && <Notice kind="error" onDismiss={() => setError('')}>{error}</Notice>}
       <div className="row-btns">
         <button className="btn primary" disabled={busy}>Create</button>
         <button type="button" className="btn ghost" onClick={() => onDone()}>Cancel</button>
@@ -226,7 +225,7 @@ function Groups({ me }: { me: Me }) {
     <>
       <div className="admin-head"><h2>Group addresses</h2></div>
       <p className="muted">Shared addresses such as <code>info@</code> or <code>support@</code> on any company domain, delivered to several people.</p>
-      {error && <Notice kind="error">{error}</Notice>}
+      {error && <Notice kind="error" onDismiss={groups ? () => setError('') : undefined}>{error}</Notice>}
       <form className="card form inline" onSubmit={create}>
         <span className="addr">
           <input required value={local} onChange={(e) => setLocal(e.target.value)} placeholder="info" />
@@ -321,7 +320,7 @@ function Domains() {
         <b>Set up</b> publishes the DNS records a domain needs; mail keeps going to your current provider.
         Mail only moves here when you choose <b>Switch mail here</b>, and that can be undone.
       </p>
-      {error && <Notice kind="error">{error}</Notice>}
+      {error && <Notice kind="error" onDismiss={data ? () => setError('') : undefined}>{error}</Notice>}
       <CloudflareCard cf={cf} />
       <ul className="domains">
         {names.map((n) => {
@@ -401,7 +400,7 @@ function DomainRow({ name, d, zone, cfConnected, open, toggle, busy, changes, on
       </div>
       {(open || changes) && (
         <div className="domain-body">
-          {error && <Notice kind="error">{error}</Notice>}
+          {error && <Notice kind="error" onDismiss={() => setError('')}>{error}</Notice>}
           {changes && <ChangeList changes={changes} />}
           {open && !hosted && (
             <p className="muted small">
@@ -502,8 +501,8 @@ function MxPanel({ name, onChanged }: { name: string; onChanged: () => void }) {
   return (
     <div className="mx-panel card">
       <h4>Where mail is delivered</h4>
-      {done && <Notice kind="ok">{done}</Notice>}
-      {error && <Notice kind="error">{error}</Notice>}
+      {done && <Notice kind="ok" onDismiss={() => setDone('')}>{done}</Notice>}
+      {error && <Notice kind="error" onDismiss={() => setError('')}>{error}</Notice>}
       {p.live ? (
         <p>Mail for <b>{name}</b> is delivered to this server.</p>
       ) : (

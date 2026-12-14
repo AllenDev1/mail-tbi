@@ -158,8 +158,8 @@ function ChangePassword() {
           </label>
         </div>
         {msg && (msg.kind === 'error'
-          ? <Notice kind="error">{msg.text}</Notice>
-          : <Notice kind="ok">{msg.text}</Notice>)}
+          ? <Notice kind="error" onDismiss={() => setMsg(null)}>{msg.text}</Notice>
+          : <Notice kind="ok" onDismiss={() => setMsg(null)}>{msg.text}</Notice>)}
         <div className="sec-actions"><button className="btn primary" disabled={busy}>{busy ? 'Saving…' : 'Change password'}</button></div>
       </form>
     </Section>
@@ -241,7 +241,9 @@ function TwoFactor({ onChanged }: { onChanged: () => void }) {
         </ul>
       </AsideBox>
     }>
-      {error && <Notice kind="error" onRetry={step.s === 'loading' ? load : undefined}>{error}</Notice>}
+      {error && (step.s === 'loading'
+        ? <Notice kind="error" onRetry={load}>{error}</Notice>
+        : <Notice kind="error" onDismiss={() => setError('')}>{error}</Notice>)}
 
       {step.s === 'loading' && !error && <p className="muted">Loading…</p>}
 
@@ -427,7 +429,9 @@ function MailApps({ login, twoFactor }: { login: string; twoFactor: boolean }) {
           each is safer: you can remove one (say, for a lost phone) without changing your password.
         </p>
       )}
-      {error && <Notice kind="error" onRetry={list === null ? load : undefined}>{error}</Notice>}
+      {error && (list === null
+        ? <Notice kind="error" onRetry={load}>{error}</Notice>
+        : <Notice kind="error" onDismiss={() => setError('')}>{error}</Notice>)}
 
       {list === null && !error && <p className="muted">Loading…</p>}
 
@@ -518,7 +522,7 @@ function Sessions({ onDone }: { onDone: () => void }) {
       </AsideBox>
     }>
       <p className="lead">Lost a phone or used a shared computer? Sign out everywhere, then sign in again here.</p>
-      {error && <Notice kind="error">{error}</Notice>}
+      {error && <Notice kind="error" onDismiss={() => setError('')}>{error}</Notice>}
       <div className="sec-actions">
         <button className="btn ghost danger" disabled={busy} onClick={all}><Icon name="logout" size={16} /> Sign out everywhere</button>
       </div>

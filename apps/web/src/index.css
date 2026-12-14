@@ -495,6 +495,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--focus); box-shad
 .callout-text ul { padding-left: 18px; }
 .callout b { color: var(--ink); }
 .callout .btn { flex-shrink: 0; }
+.callout-close { width: 28px; height: 28px; margin: -4px -6px -4px 0; flex-shrink: 0; color: var(--muted); }
+.callout-close:hover:not(:disabled) { color: var(--ink); }
 .account-body > .callout { margin-bottom: 22px; }
 .pane-error { padding: 16px; }
 .pane-error .callout, .login-card .callout { margin: 0; }

@@ -199,7 +199,7 @@ export function Compose({ init, me, onClose, onSent }: { init: ComposeInit; me: 
               ))}
             </ul>
           )}
-          {error && <div className="compose-error"><Notice kind="error">{error}</Notice></div>}
+          {error && <div className="compose-error"><Notice kind="error" onDismiss={() => setError('')}>{error}</Notice></div>}
           {showFormat && <FormatBar editorRef={bodyRef} />}
           <footer>
             <button className="btn primary" disabled={busy} onClick={send} title="Send (Ctrl+Enter)">{busy ? 'Sending…' : 'Send'}</button>
