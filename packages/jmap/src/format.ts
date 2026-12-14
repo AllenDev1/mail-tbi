@@ -86,8 +86,27 @@ export function replySubject(subject: string | null, prefix: 'Re' | 'Fwd'): stri
   return new RegExp(`^${prefix}:`, 'i').test(s) ? s : `${prefix}: ${s}`
 }
 
+/** The original, quoted below a reply. Nothing when it had no text: an empty quote is just a stray bar. */
 export function quote(e: Email): string {
+  const body = textOf(e).replace(/\s+$/, '')
+  if (!body.trim()) return ''
   const who = formatAddressList(e.from)
-  const when = new Date(e.sentAt ?? e.receivedAt).toLocaleString()
-  return `\n\nOn ${when}, ${who} wrote:\n` + textOf(e).split('\n').map((l) => `> ${l}`).join('\n')
+  const when = new Date(e.sentAt ?? e.receivedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+  return `\n\nOn ${when}, ${who} wrote:\n` + body.split('\n').map((l) => `> ${l}`).join('\n')
+}
+
+/** A message's time in a thread: "9:51 AM" today, "Dec 11, 4:09 PM" this year, "Dec 11, 2025" before. */
+export function messageDate(iso: string, now = new Date()): string {
+  const d = new Date(iso)
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  if (d.getFullYear() === now.getFullYear()) {
+    return d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  }
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+/** A preview without the quoted original: what the reply itself says. */
+export function previewWithoutQuote(preview: string): string {
+  const cut = preview.search(/\bOn\s[^]{1,160}?\swrote:|-{5,}\s*Forwarded message/)
+  return (cut < 0 ? preview : preview.slice(0, cut)).trim()
 }

@@ -109,6 +109,13 @@ export function htmlToText(root: HTMLElement): string {
 /** The HTML part: the editor's markup with quotes styled the way mail clients expect. */
 export function htmlForSending(root: HTMLElement): string {
   const copy = root.cloneNode(true) as HTMLElement
+  // Editing in a contentEditable leaves the theme's computed colours behind as inline
+  // styles and <font>/<span> wrappers (e.g. after deleting and retyping): they would
+  // arrive as odd-coloured text. The editor has no colour tools, so none is meant.
+  copy.querySelectorAll('span, font').forEach((el) => el.replaceWith(...Array.from(el.childNodes)))
+  copy.querySelectorAll('[style], [color], [face], [class]').forEach((el) => {
+    for (const a of ['style', 'color', 'face', 'class']) el.removeAttribute(a)
+  })
   copy.querySelectorAll('blockquote').forEach((q) => q.setAttribute('style', 'margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex'))
   return `<!DOCTYPE html><html><body><div dir="auto">${copy.innerHTML}</div></body></html>`
 }

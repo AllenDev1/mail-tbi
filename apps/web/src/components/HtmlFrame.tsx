@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import DOMPurify from 'dompurify'
+import { useTheme } from '../theme'
 
 /**
  * Renders untrusted email HTML safely:
@@ -9,6 +10,11 @@ import DOMPurify from 'dompurify'
  *   (they reveal when and where mail is opened: tracking pixels), both by
  *   rewriting and by a Content-Security-Policy inside the frame;
  * - links open in a new tab without a referrer.
+ *
+ * Plain mail (text, bold, lists, links, quotes and no colours of its own, like
+ * mail written in this app or most personal mail) takes the page's theme. Mail
+ * with its own colours or layout was designed for white paper and keeps a light
+ * sheet in dark mode.
  */
 export function HtmlFrame({ html, allowRemote, cidUrls, onBlocked }: {
   html: string
@@ -18,8 +24,13 @@ export function HtmlFrame({ html, allowRemote, cidUrls, onBlocked }: {
 }) {
   const ref = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState(120)
+  const { dark } = useTheme()
 
-  const { doc, blocked } = useMemo(() => sanitize(html, allowRemote, cidUrls), [html, allowRemote, cidUrls])
+  const { doc, blocked, plain } = useMemo(
+    () => sanitize(html, allowRemote, cidUrls, themePalette()),
+    // dark: the palette is read from the page's CSS, which changes with the theme.
+    [html, allowRemote, cidUrls, dark],
+  )
   useEffect(() => onBlocked(blocked), [blocked, onBlocked])
 
   useEffect(() => {
@@ -28,7 +39,7 @@ export function HtmlFrame({ html, allowRemote, cidUrls, onBlocked }: {
     let ro: ResizeObserver | undefined
     const fit = () => {
       const body = frame.contentDocument?.body
-      if (body) setHeight(Math.max(60, body.scrollHeight + 24))
+      if (body) setHeight(Math.max(24, body.scrollHeight + 4))
     }
     const onLoad = () => {
       fit()
@@ -45,9 +56,9 @@ export function HtmlFrame({ html, allowRemote, cidUrls, onBlocked }: {
     }
   }, [doc])
 
-  // The sheet keeps email (written for white paper) on white in dark mode.
+  // The sheet keeps styled email (written for white paper) on white in dark mode.
   return (
-    <div className="html-frame-sheet">
+    <div className={plain ? 'html-frame-plain' : 'html-frame-sheet'}>
       <iframe
         ref={ref}
         className="html-frame"
@@ -81,7 +92,39 @@ function frameCsp(allowRemote: boolean) {
   return `default-src 'none'; img-src ${img}; media-src ${img}; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'`
 }
 
-function sanitize(html: string, allowRemote: boolean, cidUrls: Record<string, string>) {
+interface Palette { ink: string; muted: string; link: string; line: string }
+
+function themePalette(): Palette {
+  const css = getComputedStyle(document.documentElement)
+  const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback
+  return { ink: v('--ink', '#1d2238'), muted: v('--muted', '#5f6374'), link: v('--link', '#b8472f'), line: v('--line', '#e6ddd3') }
+}
+
+// Markup that carries no design of its own: it can be shown in the page's colours.
+const PLAIN_TAGS = new Set([
+  'HTML', 'HEAD', 'BODY', 'TITLE', 'DIV', 'P', 'BR', 'WBR', 'HR', 'SPAN', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'DEL',
+  'A', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'PRE', 'CODE', 'SMALL', 'SUB', 'SUP',
+])
+const COLOUR_STYLE = /(^|[;\s])(color|background(-color|-image)?)\s*:/i
+
+function isPlain(doc: Document) {
+  for (const el of Array.from(doc.getElementsByTagName('*'))) {
+    if (!PLAIN_TAGS.has(el.tagName)) return false
+    if (el.hasAttribute('color') || el.hasAttribute('bgcolor') || el.hasAttribute('background')) return false
+    // Quotes get a border colour from most mail clients; that is not a design.
+    if (el.tagName !== 'BLOCKQUOTE' && COLOUR_STYLE.test(el.getAttribute('style') ?? '')) return false
+  }
+  return true
+}
+
+/** A quote with nothing in it shows as a stray bar. */
+function dropEmptyQuotes(doc: Document) {
+  for (const q of Array.from(doc.querySelectorAll('blockquote')).reverse()) {
+    if (!q.textContent?.trim() && !q.querySelector('img, video, hr')) q.remove()
+  }
+}
+
+function sanitize(html: string, allowRemote: boolean, cidUrls: Record<string, string>, palette: Palette) {
   let blocked = false
   DOMPurify.addHook('afterSanitizeAttributes', (node) => {
     const el = node as Element
@@ -138,9 +181,19 @@ function sanitize(html: string, allowRemote: boolean, cidUrls: Record<string, st
       return `<style${attrs}>${next}</style>`
     })
   }
-  const head = `<meta http-equiv="Content-Security-Policy" content="${frameCsp(allowRemote)}">` +
-    `<style>html,body{margin:0;padding:0;font:14px/1.55 Inter,system-ui,sans-serif;color:#1B1C20;word-wrap:break-word}img{max-width:100%;height:auto}blockquote{margin:0 0 0 .6em;padding-left:.8em;border-left:3px solid #e5e1d8;color:#555}</style>`
-  return { doc: /<head>/i.test(clean) ? clean.replace(/<head>/i, '<head>' + head) : head + clean, blocked }
+  const parsed = new DOMParser().parseFromString(clean, 'text/html')
+  dropEmptyQuotes(parsed)
+  const plain = isPlain(parsed)
+  const base = 'html,body{margin:0;padding:0;font:14px/1.6 Inter,system-ui,sans-serif;word-wrap:break-word}' +
+    'body>:first-child{margin-top:0}body>:last-child{margin-bottom:0}img{max-width:100%;height:auto}'
+  const colours = plain
+    ? `body{color:${palette.ink}}a{color:${palette.link}}` +
+      `blockquote{margin:.4em 0 .4em .2em!important;padding-left:.9em!important;border-left:2px solid ${palette.line}!important;color:${palette.muted}}`
+    : 'body{color:#1B1C20}blockquote{margin:0 0 0 .6em;padding-left:.8em;border-left:3px solid #e5e1d8;color:#555}'
+  // The policy goes first, so it covers everything after it.
+  parsed.head.insertAdjacentHTML('afterbegin',
+    `<meta http-equiv="Content-Security-Policy" content="${frameCsp(allowRemote)}"><style>${base}${colours}</style>`)
+  return { doc: '<!DOCTYPE html>' + parsed.documentElement.outerHTML, blocked, plain }
 }
 
 /** Neutralises remote references in CSS (the frame's CSP blocks any that remain). */

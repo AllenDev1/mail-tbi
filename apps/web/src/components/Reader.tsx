@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
-  assess, displayName, formatAddressList, htmlOf, quote, replySubject, textOf, type Email, type EmailAddress, type Mailbox, type Me,
+  assess, displayName, formatAddressList, htmlOf, messageDate, previewWithoutQuote, quote, replySubject, textOf,
+  type Email, type EmailAddress, type Mailbox, type Me,
 } from '@tbi/jmap'
 import { COMPANY_NAMES, errorText, mail } from '../lib'
 import { Icon } from './Icons'
@@ -37,7 +38,8 @@ export function Reader({ threadId, me, tick, currentMailbox, onBack, onCompose, 
     try {
       const list = await mail.thread(threadId)
       setEmails(list)
-      setExpanded((prev) => (prev.size ? prev : new Set([list[list.length - 1]?.id, ...list.filter((e) => !e.keywords.$seen).map((e) => e.id)])))
+      const shown = uniqueMessages(list)
+      setExpanded((prev) => (prev.size ? prev : new Set([shown[shown.length - 1]?.id, ...shown.filter((e) => !e.keywords.$seen).map((e) => e.id)])))
       const unread = list.filter((e) => !e.keywords.$seen).map((e) => e.id)
       if (unread.length) await mail.setSeen(unread, true)
     } catch (e) {
@@ -47,7 +49,9 @@ export function Reader({ threadId, me, tick, currentMailbox, onBack, onCompose, 
 
   useEffect(() => { load() }, [load, tick])
 
+  // Every copy (Sent and Inbox ones of mail to myself): actions apply to all of them.
   const ids = () => (emails ?? []).map((e) => e.id)
+  const shown = useMemo(() => uniqueMessages(emails ?? []), [emails])
 
   // Keyboard: e archive, # delete, r reply, Escape back.
   useEffect(() => {
@@ -59,7 +63,7 @@ export function Reader({ threadId, me, tick, currentMailbox, onBack, onCompose, 
         Escape: onBack,
         e: archive,
         '#': askDelete,
-        r: () => { if (emails?.length) reply(emails[emails.length - 1], false) },
+        r: () => { if (shown.length) reply(shown[shown.length - 1], false) },
       }
       const fn = handlers[e.key]
       if (fn) {
@@ -83,10 +87,11 @@ export function Reader({ threadId, me, tick, currentMailbox, onBack, onCompose, 
   }
 
   function archive() { act(() => mail.archive(ids()), { text: 'Conversation archived.', view: 'archive' }) }
+  function moveToInbox() { act(() => mail.moveToInbox(ids()), { text: 'Conversation moved to Inbox.', view: 'inbox' }) }
   function notSpam() { act(() => mail.notSpam(ids()), { text: 'Conversation moved to Inbox.', view: 'inbox' }) }
   function markUnread() { act(() => mail.setSeen(ids(), false), { text: 'Conversation marked as unread.' }) }
 
-  const count = emails?.length ?? 0
+  const count = shown.length
   const inTrash = currentMailbox?.role === 'trash'
 
   async function askDelete() {
@@ -141,13 +146,17 @@ export function Reader({ threadId, me, tick, currentMailbox, onBack, onCompose, 
   if (error) return <section className="reader"><div className="pane-error"><Notice kind="error">{error}</Notice></div></section>
   if (!emails) return <section className="reader"><p className="muted pad">Loading…</p></section>
 
-  const subject = emails[emails.length - 1]?.subject || '(no subject)'
+  const subject = shown[shown.length - 1]?.subject || '(no subject)'
   const role = currentMailbox?.role
 
   return (
     <section className="reader">
       <div className="toolbar">
         <button className="icon-btn" title="Back (Esc)" onClick={onBack}><Icon name="back" /></button>
+        <span className="toolbar-sep" aria-hidden />
+        {(role === 'archive' || role === 'trash') && (
+          <button className="tool-btn" title="Move to Inbox" onClick={moveToInbox}><Icon name="inbox" size={17} /><span>Move to Inbox</span></button>
+        )}
         {role !== 'archive' && <button className="tool-btn" title="Archive (e)" onClick={archive}><Icon name="archive" size={17} /><span>Archive</span></button>}
         {role === 'junk'
           ? <button className="tool-btn" onClick={notSpam}><Icon name="inbox" size={17} /><span>Not spam</span></button>
@@ -155,14 +164,19 @@ export function Reader({ threadId, me, tick, currentMailbox, onBack, onCompose, 
         <button className="tool-btn" title={inTrash ? 'Delete forever (#)' : 'Delete (#)'} onClick={askDelete}>
           <Icon name="trash" size={17} /><span>{inTrash ? 'Delete forever' : 'Delete'}</span>
         </button>
+        <span className="toolbar-sep" aria-hidden />
         <button className="tool-btn" title="Mark as unread" onClick={markUnread}><Icon name="mail" size={17} /><span>Mark unread</span></button>
+        {count > 1 && <span className="spacer" />}
+        {count > 1 && <span className="muted small thread-count">{count} messages</span>}
       </div>
-      <h2 className="thread-subject">{subject}</h2>
-      {emails.map((e) => (
-        <Message key={e.id} email={e} me={me} open={expanded.has(e.id)}
-          toggle={() => setExpanded((s) => { const n = new Set(s); if (n.has(e.id)) n.delete(e.id); else n.add(e.id); return n })}
-          onReply={(all) => reply(e, all)} onForward={() => forward(e)} onContact={openContact} />
-      ))}
+      <div className="thread">
+        <h2 className="thread-subject">{subject}</h2>
+        {shown.map((e) => (
+          <Message key={e.id} email={e} me={me} open={expanded.has(e.id)}
+            toggle={() => setExpanded((s) => { const n = new Set(s); if (n.has(e.id)) n.delete(e.id); else n.add(e.id); return n })}
+            onReply={(all) => reply(e, all)} onForward={() => forward(e)} onContact={openContact} />
+        ))}
+      </div>
       {confirmDialog}
       {contact && (
         <ContactCard address={contact.address} anchor={contact.anchor} onClose={closeContact}
@@ -171,6 +185,21 @@ export function Reader({ threadId, me, tick, currentMailbox, onBack, onCompose, 
       )}
     </section>
   )
+}
+
+/**
+ * One entry per message: mail sent to myself is in the thread twice (the Sent
+ * copy and the delivered one), with the same Message-ID.
+ */
+function uniqueMessages(list: Email[]): Email[] {
+  const seen = new Set<string>()
+  return list.filter((e) => {
+    const key = e.messageId?.[0]
+    if (!key) return true
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
 }
 
 /** Reply from whichever of my addresses the message was sent to (matters with several domains). */
@@ -222,9 +251,12 @@ function Message({ email, me, open, toggle, onReply, onForward, onContact }: {
                 to <AddrList list={email.to} me={me} onContact={onContact} />
                 {!!email.cc?.length && <>, cc <AddrList list={email.cc} me={me} onContact={onContact} /></>}
               </div>
-            : <div className="muted small ellipsis">{email.preview}</div>}
+            : <div className="muted small ellipsis">{previewWithoutQuote(email.preview) || email.preview}</div>}
         </div>
-        <time className="muted small">{new Date(email.receivedAt).toLocaleString()}</time>
+        <time className="muted small" dateTime={email.receivedAt}
+          title={new Date(email.receivedAt).toLocaleString([], { dateStyle: 'full', timeStyle: 'short' })}>
+          {messageDate(email.receivedAt)}
+        </time>
       </header>
 
       {open && (
