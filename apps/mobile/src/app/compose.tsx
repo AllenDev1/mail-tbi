@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native'
@@ -17,8 +17,9 @@ import { Icon } from '../components/Icon'
 import { IconButton, Notice } from '../components/ui'
 import { alert } from '../components/Dialog'
 import { RecipientField, recipientsFrom, recipientsText, type Recipients } from '../components/RecipientField'
-import RichEditor, { type EditorBody, type EditorColors, type RichEditorRef } from '../components/RichEditor'
+import { useMessageEditor } from '../components/MessageEditor'
 import { cachedPeople, loadPeople } from '../lib/people'
+import { htmlToPlain } from '../lib/richtext'
 
 type Item = OutgoingAttachment & { key: string; uploading?: boolean }
 
@@ -37,19 +38,13 @@ export default function ComposeScreen() {
   const [showCc, setShowCc] = useState(!!init.cc)
   const [showBcc, setShowBcc] = useState(false)
   const [subject, setSubject] = useState(init.subject ?? '')
-  // The body's plain-text and HTML parts, from the editor; edited once the person has typed in it.
-  const [body, setBody] = useState<EditorBody>({ text: init.text ?? '', html: '', edited: false })
-  const [signature, setSignature] = useState<{ html: string; text: string } | null>(null)
+  // Rich text where the native editor is available, the plain text box in Expo Go.
+  const editor = useMessageEditor({ initialText: init.text ?? '', placeholder: 'Message' })
+  const { addSignature, focusStart } = editor
   const [files, setFiles] = useState<Item[]>(() => (init.attachments ?? []).map((a) => ({ ...a, key: a.blobId })))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [sent, setSent] = useState(false)
-  const editorRef = useRef<RichEditorRef>(null)
-  const editorColors = useMemo<EditorColors>(() => ({
-    ink: c.ink, muted: c.muted, line: c.line, link: c.link, surface: c.surface, sand: c.sand, coral: c.coral,
-    activeBg: c.activeBg, activeInk: c.activeInk,
-  }), [c])
-  const onBodyChange = useCallback(async (b: EditorBody) => setBody(b), [])
 
   // Every address I own can send: identities plus aliases (an identity is made on first use).
   const fromOptions = [...new Set([...me.addresses, ...identities.map((i) => i.email.toLowerCase())])]
@@ -57,9 +52,11 @@ export default function ComposeScreen() {
   useEffect(() => {
     mail.identities().then((ids) => {
       setIdentities(ids)
-      // The editor adds it under a new message.
-      if (ids[0]) setSignature({ html: ids[0].htmlSignature ?? '', text: ids[0].textSignature ?? '' })
+      const sig = ids[0]?.textSignature || htmlToPlain(ids[0]?.htmlSignature ?? '')
+      if (sig) addSignature(sig)
     }).catch(() => {})
+    // Once, when the composer opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => { loadPeople(me).then(setPeople).catch(() => {}) }, [me])
@@ -67,8 +64,9 @@ export default function ComposeScreen() {
   // A reply starts in the message body, above the quote.
   useEffect(() => {
     if (!init.to) return
-    const t = setTimeout(() => editorRef.current?.focusStart(), 350)
+    const t = setTimeout(focusStart, 350)
     return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [init.to])
 
   const [initTo] = useState(() => recipientsText(recipientsFrom(init.to)))
@@ -76,7 +74,7 @@ export default function ComposeScreen() {
   // Set by Discard, so the screen can go without asking again.
   const [discarded, setDiscarded] = useState(false)
   const dirty = !sent && !discarded && (recipientsText(to) !== initTo || recipientsText(cc) !== initCc || !!recipientsText(bcc) || subject !== (init.subject ?? '')
-    || body.edited || files.length !== (init.attachments?.length ?? 0))
+    || editor.edited || files.length !== (init.attachments?.length ?? 0))
 
   // Swipe down, Cancel and the Android back button all ask before a draft is lost.
   // Expo Router blocks a re-dispatched action too: Discard lets go of the screen, then repeats it.
@@ -144,9 +142,10 @@ export default function ComposeScreen() {
     setError('')
     try {
       const identity = identities.find((i) => i.email.toLowerCase() === from.toLowerCase())
+      const body = await editor.getBody()
       const result = await mail.send({
         from: { name: identity?.name || me.displayName || null, email: from },
-        to: t.valid, cc: cP.valid, bcc: b.valid, subject, text: body.text, html: body.html || undefined,
+        to: t.valid, cc: cP.valid, bcc: b.valid, subject, text: body.text, html: body.html,
         inReplyTo: init.inReplyTo, references: init.references,
         attachments: files.map(({ blobId, type, name, size }) => ({ blobId, type, name, size })),
       })
@@ -275,14 +274,9 @@ export default function ComposeScreen() {
           </View>
         )}
 
-        {/* Rich text: a web view with its own scrolling, filling the rest of the screen. Its format bar
-            sits on the keyboard, so the bar iOS puts above web keyboards is hidden. */}
-        <View style={s.body} testID="body">
-          <RichEditor ref={editorRef} initialText={init.text ?? ''} signature={signature} colors={editorColors}
-            placeholder="Message" onChange={onBodyChange}
-            dom={{ style: { flex: 1, backgroundColor: c.surface }, containerStyle: { flex: 1 }, hideKeyboardAccessoryView: true }} />
-        </View>
+        {editor.input}
       </ScrollView>
+      {editor.bar}
       <ActionSheet title="Attach" options={attachMenu} onClose={() => setAttachMenu(null)} />
     </KeyboardAvoidingView>
   )
@@ -310,5 +304,4 @@ const makeStyles = (c: Colors) => StyleSheet.create({
   file: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: c.sand, borderRadius: 10, paddingHorizontal: 12, height: 44 },
   fileName: { flex: 1, color: c.ink, fontSize: 14, fontWeight: '500' },
   fileSize: { color: c.muted, fontSize: 12 },
-  body: { flex: 1, minHeight: 240, backgroundColor: c.surface },
 })

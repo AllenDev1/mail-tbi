@@ -1,33 +1,46 @@
-// Rich-text helpers for the compose editor, which runs in a DOM component (see
-// components/RichEditor.tsx): only import this from DOM code. Kept in step with the
-// web app's apps/web/src/richtext.ts, so both apps send the same mail.
+// The compose editor (react-native-enriched-html) reads and writes its own small HTML:
+// <html> around <p> lines, <br> for an empty line, <b>/<i>/<u>/<s>, <a href>, <ul>/<ol> of
+// <li>, and <blockquote> of <p>. These helpers turn plain text into that HTML, and that HTML
+// into the two parts of a message, matching what the web app sends (apps/web/src/richtext.ts).
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-/** Plain text to editor HTML: one div per line, and `> ` quoted lines become a blockquote. */
-export function textToHtml(text: string): string {
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
+const unesc = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
+  if (e[0] === '#') {
+    const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)
+    return Number.isFinite(n) ? String.fromCodePoint(n) : m
+  }
+  return ENTITIES[e.toLowerCase()] ?? m
+})
+
+/** Plain text to editor HTML: a <p> per line, <br> for an empty one, `> ` lines in a blockquote. */
+export function textToEditorHtml(text: string): string {
   const lines = text.split('\n')
   let out = ''
   for (let i = 0; i < lines.length;) {
     if (lines[i].startsWith('>')) {
-      const quoted: string[] = []
-      while (i < lines.length && lines[i].startsWith('>')) quoted.push(lines[i++].replace(/^> ?/, ''))
-      out += `<blockquote>${textToHtml(quoted.join('\n'))}</blockquote>`
+      let quoted = ''
+      while (i < lines.length && lines[i].startsWith('>')) {
+        const line = lines[i++].replace(/^> ?/, '')
+        quoted += line ? `<p>${esc(line)}</p>` : '<br>'
+      }
+      out += `<blockquote>${quoted}</blockquote>`
     } else {
       const line = lines[i++]
-      out += `<div>${line ? esc(line) : '<br>'}</div>`
+      out += line ? `<p>${esc(line)}</p>` : '<br>'
     }
   }
-  return out
+  return `<html>${out}</html>`
 }
 
-/** Only web and mail links survive; anything else (javascript: and the like) is dropped. */
-function safeHref(href: string | null): string | null {
-  const h = href?.trim() ?? ''
+/** Only web and mail links are kept; anything else (javascript: and the like) is dropped. */
+function safeHref(href: string): string | null {
+  const h = href.trim()
   return /^(https?:|mailto:)/i.test(h) ? h : null
 }
 
-/** What the person typed into the link box, made into an href. */
+/** What the person typed into the link box, made into a link. */
 export function normalizeHref(input: string): string | null {
   const s = input.trim()
   if (!s) return null
@@ -36,93 +49,84 @@ export function normalizeHref(input: string): string | null {
   return `https://${s}`
 }
 
-export function linkHtml(href: string, label: string): string {
-  return `<a href="${esc(href)}">${esc(label)}</a>&nbsp;`
-}
+const TOKEN = /<\/?([a-z][a-z0-9]*)\b([^>]*)>|([^<]+)/gi
+const LINE = /^(p|li|h[1-6])$/
 
-const DROP = new Set(['SCRIPT', 'STYLE', 'HEAD', 'TITLE', 'META', 'LINK', 'IFRAME', 'OBJECT', 'EMBED', 'SVG', 'TEMPLATE', 'NOSCRIPT', 'IMG'])
-const KEEP = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'DEL', 'A', 'UL', 'OL', 'LI', 'BR', 'P', 'DIV', 'BLOCKQUOTE'])
-const AS_DIV = /^(H[1-6]|PRE|TABLE|TR|SECTION|ARTICLE|HEADER|FOOTER|ADDRESS)$/
+/** The plain-text part: list markers, `> ` quotes and link targets written out, as on the web. */
+export function editorHtmlToText(html: string): string {
+  const out: string[] = []
+  let line: string | null = null // the line being built; null between lines
+  let quote = 0
+  const lists: { ordered: boolean; n: number }[] = []
+  let link: { href: string; text: string } | null = null
+  const push = () => { out.push((quote ? '> ' : '') + (line ?? '')); line = null }
+
+  for (const m of html.matchAll(TOKEN)) {
+    const [whole, rawTag, attrs, text] = m
+    if (text !== undefined) {
+      const t = unesc(text).replace(/\n/g, '')
+      if (!t || (line === null && !t.trim())) continue
+      line = (line ?? '') + t
+      if (link) link.text += t
+      continue
+    }
+    const tag = rawTag.toLowerCase()
+    const closing = whole.startsWith('</')
+    if (tag === 'br') { if (line !== null) push(); else out.push(quote ? '>' : ''); continue }
+    if (tag === 'blockquote') { if (line !== null) push(); quote += closing ? -1 : 1; continue }
+    if (tag === 'ul' || tag === 'ol') { if (closing) lists.pop(); else lists.push({ ordered: tag === 'ol', n: 0 }); continue }
+    if (tag === 'a') {
+      if (!closing) link = { href: /href="([^"]*)"/i.exec(attrs)?.[1] ?? '', text: '' }
+      else if (link) {
+        const href = unesc(link.href)
+        if (href && link.text.trim() !== href.replace(/^mailto:/i, '')) line = `${line ?? ''} <${href}>`
+        link = null
+      }
+      continue
+    }
+    if (LINE.test(tag) || tag === 'codeblock') {
+      if (closing) { if (line !== null) push(); continue }
+      if (line !== null) push()
+      const list = tag === 'li' ? lists[lists.length - 1] : undefined
+      line = list ? (list.ordered ? `${++list.n}. ` : '- ') : ''
+    }
+  }
+  if (line !== null) push()
+  return out.join('\n').replace(/\s+$/, '')
+}
 
 /**
- * Keeps the structure of pasted HTML (bold, lists, links, quotes…) but drops every
- * attribute except safe link targets, so pasted colours and fonts stay behind.
+ * The HTML part: the editor's markup as mail clients expect it. Lines become divs (a <p> gets
+ * paragraph spacing in most clients), empty lines a <div><br></div>, and quotes get the usual
+ * left rule. Unknown tags are dropped, and only web and mail links are kept.
  */
-export function sanitizeHtml(html: string): string {
-  const src = new DOMParser().parseFromString(html, 'text/html').body
-  const out = document.createElement('div')
-  const copy = (from: Node, to: Node) => {
-    for (const n of Array.from(from.childNodes)) {
-      if (n.nodeType === Node.TEXT_NODE) { to.appendChild(document.createTextNode(n.textContent ?? '')); continue }
-      if (n.nodeType !== Node.ELEMENT_NODE) continue
-      const tag = (n as Element).tagName.toUpperCase()
-      if (DROP.has(tag)) continue
-      if (KEEP.has(tag) || AS_DIV.test(tag)) {
-        const el = document.createElement(KEEP.has(tag) ? tag.toLowerCase() : 'div')
-        const href = tag === 'A' ? safeHref((n as Element).getAttribute('href')) : null
-        if (href) el.setAttribute('href', href)
-        copy(n, el)
-        to.appendChild(el)
-      } else copy(n, to)
-    }
-  }
-  copy(src, out)
-  return out.innerHTML
-}
-
-const BLOCK = /^(DIV|P|UL|OL|LI|BLOCKQUOTE|H[1-6]|PRE|TABLE|TR)$/
-const EDGE = '\u0000' // marks a block edge: becomes a line break unless one is already there
-
-/** The plain-text part: list markers, `> ` quotes, and link targets written out. */
-export function htmlToText(root: HTMLElement): string {
-  const resolve = (s: string) => {
-    let out = ''
-    for (const ch of s) {
-      if (ch !== EDGE) out += ch
-      else if (out && !out.endsWith('\n')) out += '\n'
-    }
-    return out
-  }
-  const trimLines = (s: string) => s.replace(/^\n+|\n+$/g, '')
-  const walk = (n: Node): string => {
-    if (n.nodeType === Node.TEXT_NODE) return (n.textContent ?? '').replace(/ /g, ' ')
-    if (n.nodeType !== Node.ELEMENT_NODE) return ''
-    const el = n as HTMLElement
-    if (el.tagName === 'BR') return '\n'
-    const inner = Array.from(el.childNodes).map(walk).join('')
-    switch (el.tagName) {
-      case 'A': {
-        const href = el.getAttribute('href') ?? ''
-        const label = resolve(inner).trim()
-        return href && label !== href.replace(/^mailto:/i, '') ? `${inner} <${href}>` : inner
+export function editorHtmlForSending(html: string): string {
+  let body = ''
+  for (const m of html.matchAll(TOKEN)) {
+    const [whole, rawTag, attrs, text] = m
+    if (text !== undefined) { body += text.replace(/\n/g, ''); continue }
+    const tag = rawTag.toLowerCase()
+    const closing = whole.startsWith('</')
+    switch (tag) {
+      case 'p': case 'codeblock': body += closing ? '</div>' : '<div>'; break
+      case 'br': body += '<div><br></div>'; break
+      case 'b': case 'i': case 'u': case 's': case 'ul': case 'ol': case 'li': body += closing ? `</${tag}>` : `<${tag}>`; break
+      case 'blockquote': body += closing ? '</blockquote>' : '<blockquote style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">'; break
+      case 'a': {
+        if (closing) { body += '</a>'; break }
+        const href = safeHref(unesc(/href="([^"]*)"/i.exec(attrs)?.[1] ?? ''))
+        body += href ? `<a href="${esc(href)}">` : '<a>'
+        break
       }
-      case 'LI': {
-        const list = el.parentElement
-        const n = list?.tagName === 'OL' ? Array.from(list.children).filter((c) => c.tagName === 'LI').indexOf(el) + 1 : 0
-        return `${EDGE}${n ? `${n}. ` : '- '}${trimLines(resolve(inner))}${EDGE}`
-      }
-      case 'BLOCKQUOTE':
-        return EDGE + trimLines(resolve(inner)).split('\n').map((l) => (l ? `> ${l}` : '>')).join('\n') + EDGE
+      default:
+        if (/^h[1-6]$/.test(tag)) body += closing ? `</${tag}>` : `<${tag}>`
     }
-    return BLOCK.test(el.tagName) ? EDGE + inner + EDGE : inner
   }
-  return resolve(walk(root)).replace(/\s+$/, '')
+  return `<!DOCTYPE html><html><body><div dir="auto">${body}</div></body></html>`
 }
 
-/** The HTML part: the editor's markup with quotes styled the way mail clients expect. */
-export function htmlForSending(root: HTMLElement): string {
-  const copy = root.cloneNode(true) as HTMLElement
-  // Editing leaves the editor's computed colours behind as inline styles and <font>/<span>
-  // wrappers: they would arrive as odd-coloured text. The editor has no colour tools.
-  copy.querySelectorAll('span, font').forEach((el) => el.replaceWith(...Array.from(el.childNodes)))
-  copy.querySelectorAll('[style], [color], [face], [class]').forEach((el) => {
-    for (const a of ['style', 'color', 'face', 'class']) el.removeAttribute(a)
-  })
-  copy.querySelectorAll('blockquote').forEach((q) => q.setAttribute('style', 'margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex'))
-  return `<!DOCTYPE html><html><body><div dir="auto">${copy.innerHTML}</div></body></html>`
-}
-
-export function closest(node: Node | null, tag: string, within: HTMLElement): HTMLElement | null {
-  for (let n = node; n && n !== within; n = n.parentNode) if (n.nodeName === tag) return n as HTMLElement
-  return null
+/** An HTML signature as plain text, for the editor, which takes it as lines. */
+export function htmlToPlain(html: string): string {
+  return unesc(html.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li|h[1-6])>/gi, '\n').replace(/<[^>]+>/g, ''))
+    .replace(/\n{3,}/g, '\n\n').trim()
 }
