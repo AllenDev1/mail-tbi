@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
-  assess, displayName, formatAddressList, htmlOf, quote, replySubject, textOf, type Email, type Mailbox, type Me,
+  assess, displayName, formatAddressList, htmlOf, quote, replySubject, textOf, type Email, type EmailAddress, type Mailbox, type Me,
 } from '@tbi/jmap'
 import { COMPANY_NAMES, errorText, mail } from '../lib'
 import { Icon } from './Icons'
 import { HtmlFrame } from './HtmlFrame'
+import { ContactCard } from './ContactCard'
 import type { ComposeInit } from './Compose'
 
 interface Props {
@@ -14,10 +15,16 @@ interface Props {
   currentMailbox?: Mailbox
   onBack: () => void
   onCompose: (c: ComposeInit) => void
+  onSearch: (query: string) => void
 }
 
-export function Reader({ threadId, me, tick, currentMailbox, onBack, onCompose }: Props) {
+export function Reader({ threadId, me, tick, currentMailbox, onBack, onCompose, onSearch }: Props) {
   const [emails, setEmails] = useState<Email[] | null>(null)
+  const [contact, setContact] = useState<{ address: EmailAddress; anchor: HTMLElement } | null>(null)
+  const closeContact = useCallback(() => setContact(null), [])
+  // Clicking the same address again closes its card.
+  const openContact = useCallback((address: EmailAddress, anchor: HTMLElement) =>
+    setContact((c) => (c?.anchor === anchor ? null : { address, anchor })), [])
   const [error, setError] = useState('')
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
 
@@ -111,8 +118,13 @@ export function Reader({ threadId, me, tick, currentMailbox, onBack, onCompose }
       {emails.map((e) => (
         <Message key={e.id} email={e} me={me} open={expanded.has(e.id)}
           toggle={() => setExpanded((s) => { const n = new Set(s); if (n.has(e.id)) n.delete(e.id); else n.add(e.id); return n })}
-          onReply={(all) => reply(e, all)} onForward={() => forward(e)} />
+          onReply={(all) => reply(e, all)} onForward={() => forward(e)} onContact={openContact} />
       ))}
+      {contact && (
+        <ContactCard address={contact.address} anchor={contact.anchor} onClose={closeContact}
+          onEmail={() => { onCompose({ to: formatAddressList([contact.address]) }); setContact(null) }}
+          onSearch={() => { onSearch(contact.address.email); setContact(null) }} />
+      )}
     </section>
   )
 }
@@ -123,8 +135,9 @@ function pickFrom(e: Email, me: Me): string | undefined {
   return [...(e.to ?? []), ...(e.cc ?? [])].find((a) => mine.has(a.email.toLowerCase()))?.email
 }
 
-function Message({ email, me, open, toggle, onReply, onForward }: {
+function Message({ email, me, open, toggle, onReply, onForward, onContact }: {
   email: Email; me: Me; open: boolean; toggle: () => void; onReply: (all: boolean) => void; onForward: () => void
+  onContact: (a: EmailAddress, anchor: HTMLElement) => void
 }) {
   const sec = useMemo(() => assess(email, me.domains, COMPANY_NAMES), [email, me.domains])
   const internal = !sec.external
@@ -156,10 +169,15 @@ function Message({ email, me, open, toggle, onReply, onForward }: {
       <header onClick={toggle}>
         <span className="avatar">{displayName(from)[0]?.toUpperCase()}</span>
         <div className="from">
-          <b>{displayName(from)}</b> <span className="muted">&lt;{from?.email}&gt;</span>
+          {from
+            ? <Addr address={from} onContact={onContact}><b>{displayName(from)}</b> <span className="muted">&lt;{from.email}&gt;</span></Addr>
+            : <b>{displayName(from)}</b>}
           {sec.external && <span className="chip external" title="Sent from outside the company">External</span>}
           {open
-            ? <div className="muted small">to {formatAddressList(email.to)}{email.cc?.length ? `, cc ${formatAddressList(email.cc)}` : ''}</div>
+            ? <div className="muted small">
+                to <AddrList list={email.to} me={me} onContact={onContact} />
+                {!!email.cc?.length && <>, cc <AddrList list={email.cc} me={me} onContact={onContact} /></>}
+              </div>
             : <div className="muted small ellipsis">{email.preview}</div>}
         </div>
         <time className="muted small">{new Date(email.receivedAt).toLocaleString()}</time>
@@ -213,6 +231,26 @@ function Message({ email, me, open, toggle, onReply, onForward }: {
       )}
     </article>
   )
+}
+
+/** A clickable address: opens the contact card instead of folding the message. */
+function Addr({ address, onContact, children }: { address: EmailAddress; onContact: (a: EmailAddress, anchor: HTMLElement) => void; children: ReactNode }) {
+  return (
+    <button type="button" className="addr" title={address.email} aria-haspopup="dialog"
+      onClick={(e) => { e.stopPropagation(); onContact(address, e.currentTarget) }}>
+      {children}
+    </button>
+  )
+}
+
+function AddrList({ list, me, onContact }: { list?: EmailAddress[] | null; me: Me; onContact: (a: EmailAddress, anchor: HTMLElement) => void }) {
+  const mine = new Set(me.addresses.map((a) => a.toLowerCase()))
+  return (list ?? []).map((a, i) => (
+    <span key={`${a.email}-${i}`}>
+      {i > 0 && ', '}
+      <Addr address={a} onContact={onContact}>{mine.has(a.email.toLowerCase()) ? 'me' : displayName(a)}</Addr>
+    </span>
+  ))
 }
 
 function fmtSize(n: number) {

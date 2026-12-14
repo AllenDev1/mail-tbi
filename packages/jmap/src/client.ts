@@ -246,8 +246,10 @@ export class JmapClient {
       subject: d.subject,
       inReplyTo: d.inReplyTo ?? undefined,
       references: d.references ?? undefined,
-      bodyValues: { body: { value: d.text } },
+      bodyValues: d.html ? { body: { value: d.text }, html: { value: d.html } } : { body: { value: d.text } },
       textBody: [{ partId: 'body', type: 'text/plain' }],
+      // With both text and HTML bodies the server builds a multipart/alternative message.
+      htmlBody: d.html ? [{ partId: 'html', type: 'text/html' }] : undefined,
     }
     if (d.attachments?.length) {
       email.attachments = d.attachments.map((a) => ({ blobId: a.blobId, type: a.type, name: a.name, disposition: 'attachment' }))

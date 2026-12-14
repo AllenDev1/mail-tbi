@@ -108,6 +108,8 @@ export interface Draft {
   bcc?: EmailAddress[]
   subject: string
   text: string
+  /** Formatted body. When given, the message is sent as multipart/alternative with `text` as the plain part. */
+  html?: string
   inReplyTo?: string[] | null
   references?: string[] | null
   attachments?: { blobId: Id; type: string; name: string; size: number }[]

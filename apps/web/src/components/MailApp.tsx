@@ -177,6 +177,7 @@ export function MailApp({ me, onSignOut, onMeChanged, onSignedOutEverywhere }: {
             tick={tick}
             onBack={() => navigate(route.view === 'search' ? { view: 'search', query: route.query } : { view: 'mail', mailbox: current?.key ?? 'inbox' })}
             onCompose={setCompose}
+            onSearch={(q) => { setSearch(q); navigate({ view: 'search', query: q }) }}
             currentMailbox={current?.mailbox}
           />
         ) : current ? (
