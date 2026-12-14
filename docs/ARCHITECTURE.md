@@ -36,6 +36,7 @@ Everything fits in roughly 1.7 GB of RAM at the caps. Idle use is much lower.
 - **Backend: Go** (not Fastify). It is one static binary in a distroless image, uses about 15 MB of RAM, and has few dependencies to patch.
 - **Job queue: PostgreSQL** (not BullMQ). Jobs use `FOR UPDATE SKIP LOCKED` with `LISTEN/NOTIFY`, which avoids running Redis. Jobs are deduplicated, retried with exponential backoff, recovered after a crash and pruned after 14 days. Recurring jobs are the session cleanup (hourly) and the DNS health check (daily).
 - **Mail protocol: JMAP.** Web and mobile share one TypeScript client (`packages/jmap`). The API proxies JMAP to Stalwart and authenticates as the signed-in user through a hidden service account (`user%service` impersonation). User passwords are checked once at sign-in and are never stored by the API.
+- **Push notifications go straight to Apple (APNs) and Google (FCM)**, with no other push service in between. For each account with a registered phone, the API keeps a JMAP push stream open to Stalwart as that account. When new unread mail lands in the inbox, it reads what changed (`Email/changes`) and sends the notification. Each phone belongs to the app session that registered it, so signing out, **Sign out everywhere**, a password change and session expiry all stop its notifications.
 - **Stalwart 1.x keeps its settings in the database.** `deploy/stalwart/config.json` only says where Postgres is. Domains, accounts, the blob store, the TLS certificate and spam settings are written idempotently through Stalwart's management API by the `provision` step (`docker compose run --rm provision`) and by the admin panel.
 
 ## Multiple domains
@@ -112,6 +113,7 @@ No confidential internal mail is sent to outside services:
 - The AI spam module (`SpamAi`) is **disabled** by the `provision` step.
 - Mail between employees never leaves the server.
 - There are no external fonts, analytics or CDNs. The web app's CSP allows only the mail host itself.
+- Push notifications to phones pass through Apple or Google. By default (`PUSH_PREVIEW=none`) they say only "New message": no sender, subject or text. An admin can choose to show the sender, or the sender and subject, knowing Apple and Google then carry them.
 
 Two built-in Stalwart features contact the internet without sending message content:
 
@@ -126,6 +128,6 @@ See also the project status in the [README](../README.md#status-december-2026).
 
 - Mail that arrives between the last database backup and the loss of the server is lost: its encrypted bodies are in R2, but the index that points to them is not. Back up more often than nightly to shrink that window.
 - Monitoring does not cover the mail queue or deliverability (a message stuck in the queue, or the server's IP on a blocklist).
-- Push notifications on mobile are not built yet. The app refreshes every 60 seconds while open and when it returns to the foreground.
+- Push notifications cover new mail in the inbox only (not other folders), and the app icon shows no unread count.
 - Attachments can be read and sent on the web. Mobile lists them and sends them to the web app.
 - Calendar and contacts: Stalwart already supports CalDAV and CardDAV, but there is no UI for them yet.

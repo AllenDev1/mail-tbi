@@ -13,6 +13,8 @@ export const API_URL: string =
   'https://mail.thebrilliantideas.com'
 
 const TOKEN_KEY = 'tbi.session'
+/** Set when the person turned notifications off on this phone; cleared on sign-out. */
+export const PUSH_OFF_KEY = 'tbi.push.off'
 let token: string | null = null
 let onUnauthorized: () => void = () => {}
 
@@ -69,7 +71,9 @@ export async function signOut(remote = true) {
       /* already invalid */
     }
   }
+  // The server forgets this phone's notifications together with the session.
   token = null
   mail.reset()
   await SecureStore.deleteItemAsync(TOKEN_KEY)
+  await SecureStore.deleteItemAsync(PUSH_OFF_KEY)
 }

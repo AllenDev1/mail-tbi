@@ -41,7 +41,7 @@ See [DEPLOYMENT.md](docs/DEPLOYMENT.md) sections 7 to 9.
 
 - **No production server yet.** The first install, the pre-live tests (deliverability, R2 speed, memory, real client IPs) and a restore drill on the real server are still ahead ([DEPLOYMENT.md](docs/DEPLOYMENT.md)).
 - **No domain has moved from Zoho** ([MIGRATION.md](docs/MIGRATION.md)).
-- **Mobile:** no store builds yet (needs Apple and Google developer accounts), and no push notifications.
+- **Mobile:** no store builds yet (needs Apple and Google developer accounts). Push notifications are built, but stay off until the Apple and Firebase keys are added ([DEPLOYMENT.md](docs/DEPLOYMENT.md#push-notifications)).
 - **Not built:** calendar and contacts screens. Stalwart already serves CalDAV and CardDAV.
 
 **Decided:**

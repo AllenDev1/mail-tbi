@@ -4,9 +4,10 @@ import { useRouter } from 'expo-router'
 import * as Haptics from 'expo-haptics'
 import type { Me } from '@tbi/jmap'
 import { errorText } from './errors'
+import { usePushNotifications } from './notifications'
 import type { ComposeInit } from './message'
 
-const POLL_MS = 60_000 // refresh while open; push notifications are a later phase
+const POLL_MS = 60_000 // refresh while open; push notifications announce mail when closed
 const UNDO_MS = 5_000
 
 export interface Snack {
@@ -71,6 +72,7 @@ export function SessionProvider({ me, setMe, signOut, children }: {
   const seq = useRef(0)
 
   const refresh = useCallback(() => setTick((t) => t + 1), [])
+  usePushNotifications(refresh)
 
   const showSnack = useCallback((s: Omit<Snack, 'id'>, ms = UNDO_MS) => {
     const id = ++seq.current

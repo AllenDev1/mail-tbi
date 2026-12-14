@@ -42,6 +42,9 @@ type Session struct {
 	tokenHash   []byte
 }
 
+// TokenHash identifies the session in the database (the SHA-256 of its token).
+func (s *Session) TokenHash() []byte { return s.tokenHash }
+
 type ctxKey struct{}
 
 func FromContext(ctx context.Context) *Session {

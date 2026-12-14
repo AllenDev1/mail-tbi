@@ -16,12 +16,13 @@
 | `backend/internal/admin` | Admin API (people, groups, domains, system, audit log) and DNS checks |
 | `backend/internal/stalwart` | Stalwart 1.x management client (JMAP `x:` objects) and DNS zone parser |
 | `backend/internal/queue` | PostgreSQL job queue |
+| `backend/internal/push` | Push notifications: phone registration, one JMAP push stream per account with a phone, and senders for APNs and FCM HTTP v1 |
 | `backend/internal/cloudflare` | Minimal Cloudflare DNS client (zones, records) |
 | `backend/internal/admin/dnsplan.go` | Works out which DNS records a domain needs, compared with what Cloudflare holds (no network access, unit-tested) |
 | `backend/internal/admin/cfdomains.go` | Set up, switch MX and undo handlers |
 | `packages/jmap` | `@tbi/jmap`: TypeScript API and JMAP client, plus formatting and phishing helpers, shared by web and mobile |
 | `apps/web/src/components` | `Login`, `MailApp` (layout), `MessageList`, `Reader`, `HtmlFrame` (safe HTML rendering), `Compose`, `Admin` |
-| `apps/mobile` | Expo Router app. `src/app/` holds the screens: `_layout.tsx` (sign-in gate, navigation), `index.tsx` (mailboxes, list, swipe actions), `thread/[id].tsx`, `compose.tsx`, `account.tsx`. `src/lib/` holds `api.ts` (secure token storage), `session.tsx` (refresh, undo window, compose hand-off), `actions.ts`, `message.ts`, `files.ts` (attachments) and `theme.ts`; `src/components/` the shared UI |
+| `apps/mobile` | Expo Router app. `src/app/` holds the screens: `_layout.tsx` (sign-in gate, navigation), `index.tsx` (mailboxes, list, swipe actions), `thread/[id].tsx`, `compose.tsx`, `account.tsx`. `src/lib/` holds `api.ts` (secure token storage), `session.tsx` (refresh, undo window, compose hand-off), `notifications.ts` (push permission, token registration, opening a tapped notification), `actions.ts`, `message.ts`, `files.ts` (attachments) and `theme.ts`; `src/components/` the shared UI |
 | `deploy/` | Compose files (production and development), Nginx, Postgres init, Stalwart `config.json`; `rehearsal/` holds the dress-rehearsal override (fake R2, test CA) |
 | `scripts/` | `dev-up.sh`, `renew-certs.sh`, `backup.sh`, `health.sh`, `monitor.sh` (reports a job to Healthchecks), `migrate-mailbox.sh` |
 | `tests/` | `e2e.ts` (end-to-end checks, including the DNS flows), `seed.ts` (demo data), `fake-cloudflare.mjs` (in-memory Cloudflare DNS API used by the dev stack), `smoke.ts` (checks an installed server from outside), `restore-drill.ts` (proves a backup restores), `totp.ts` (code generator for tests) |
@@ -48,6 +49,9 @@ All routes are under `/api`.
 | `DELETE /api/auth/app-passwords/{id}` | signed in | Removes one app password |
 | `GET /api/jmap/session` | signed in | JMAP session with URLs rewritten to `/api/jmap/...` |
 | `* /api/jmap/*` | signed in | JMAP API, upload, download and event source, proxied to Stalwart |
+| `GET /api/push/device` | signed in | `{ios, android, registered, preview}`: which platforms the server can notify, whether this session's phone is registered, and `PUSH_PREVIEW` |
+| `PUT /api/push/device` | mobile session | `{token, platform: "ios" \| "android"}`: the native APNs or FCM token. Returns `{enabled}`, false when the platform has no credentials. Replaces the session's earlier token. |
+| `DELETE /api/push/device` | signed in | Stops notifications to this session's phone. Ending the session does this too. |
 | `GET` / `POST /api/admin/users` | admin | List people, or create one (with aliases, quota and role) |
 | `PATCH` / `DELETE /api/admin/users/{id}` | admin | Edit (name, aliases, password, quota, role) or delete |
 | `DELETE /api/admin/users/{id}/2fa` | admin | Turn off someone's two-step sign-in (lost phone). Ends their sessions. |
@@ -88,6 +92,11 @@ All routes are under `/api`.
 | `ADDR` | | `:8000` | |
 | `CLOUDFLARE_API_TOKEN` | | | Turns on one-click DNS setup. Needs Zone:Read and DNS:Edit on all zones. |
 | `CLOUDFLARE_API_URL` | | Cloudflare's API | Points the API at the fake Cloudflare in dev and tests |
+| `PUSH_PREVIEW` | | `none` | What a notification shows: `none` ("New message"), `sender`, or `subject` (sender and subject) |
+| `APNS_KEY_FILE`, `APNS_KEY_ID`, `APNS_TEAM_ID` | | (compose: `/run/push/apns.p8`) | Apple push key. iOS notifications are off while the file is missing. |
+| `APNS_TOPIC` | | `com.thebrilliantideas.mail` | The app's bundle identifier |
+| `FCM_CREDENTIALS_FILE` | | (compose: `/run/push/fcm.json`) | Firebase service account key. Android notifications are off while the file is missing. |
+| `FCM_API_URL` | | FCM's API | Points the API at a fake FCM in tests |
 | `PRIMARY_DOMAIN` | provision | | First domain to create |
 | `STALWART_RECOVERY_ADMIN` | provision | | `user:password`, needed only while provisioning |
 | `BLOB_S3_ENDPOINT`, `BLOB_BUCKET` | provision | | Switches Stalwart's storage to the encrypting gateway. Refused once accounts exist, unless `FORCE_BLOB_STORE=1`. |
@@ -169,3 +178,20 @@ Without a local Go install, run the backend tests in Docker:
   ```
 
   This needs an Expo account plus Apple and Google developer accounts.
+- Push notifications need a development or store build: Expo Go cannot receive them. Android
+  builds need `apps/mobile/google-services.json` from Firebase (or `GOOGLE_SERVICES_JSON`
+  pointing at it); `app.config.js` adds it when present, and without it the app builds as before
+  and **Account → Notifications** says they are not set up. iOS development builds get tokens for
+  Apple's sandbox server; the API notices and uses it for those phones.
+- To try notifications against the dev stack, put the keys in `deploy/push/` (`apns.p8`,
+  `fcm.json`, as on the server; git-ignored) and `APNS_KEY_ID` / `APNS_TEAM_ID` in
+  `deploy/.env.dev`, then restart the API. On an Android emulator with Google Play, or a phone on
+  USB, forward the API and build with it:
+
+  ```sh
+  adb reverse tcp:8000 tcp:8000
+  cd apps/mobile && EXPO_PUBLIC_API_URL=http://127.0.0.1:8000 npx expo run:android
+  ```
+
+  Sign in as a seeded account, leave the app, and send it mail from another one. The dev API
+  shows the sender and subject (`PUSH_PREVIEW=subject`).

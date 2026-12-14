@@ -160,6 +160,45 @@ only at cut-over.
 | Change `STALWART_SERVICE_SECRET` | Avoid it: everyone's two-step sign-in has to be set up again (they get in with a recovery code, turn it off and on). If you must, re-run provisioning as above and update the offline copy. |
 | Stalwart web admin | `ssh -L 8080:localhost:8080 server`, then open http://localhost:8080 |
 
+### Push notifications
+
+The API sends new-mail notifications to the mobile app straight to Apple and Google. Each
+platform stays off until its key is in `deploy/push/` (git-ignored). Once the keys are there,
+the app asks for permission after sign-in, and people can turn notifications off under
+**Account → Notifications**.
+
+**iPhone** (needs the Apple developer account):
+
+1. **Certificates, Identifiers & Profiles → Keys → +**. Tick **Apple Push Notifications
+   service (APNs)**, then download `AuthKey_XXXXXXXXXX.p8`. Apple lets you download it once:
+   keep a copy with the offline keys.
+2. Save it as `deploy/push/apns.p8`. In `.env`, set `APNS_KEY_ID` (the 10 characters in the file
+   name) and `APNS_TEAM_ID` (**Membership details**).
+3. The app ID `com.thebrilliantideas.mail` needs the Push Notifications capability. EAS turns
+   it on when it manages the app's credentials.
+
+**Android** (needs a Firebase project, free):
+
+1. In the [Firebase console](https://console.firebase.google.com), create a project and add an
+   Android app with the package `com.thebrilliantideas.mail`. Download `google-services.json`
+   into `apps/mobile/` and build the app again.
+2. In Google Cloud **IAM → Service accounts**, create an account with only the **Firebase Cloud
+   Messaging API Admin** role, then **Keys → Add key → JSON**. Save it as `deploy/push/fcm.json`.
+   (Firebase's own *Generate new private key* works too, but that account can do much more.)
+
+Then let the API container read the keys, and restart it:
+
+```sh
+sudo chown -R 65532:65532 deploy/push && sudo chmod 700 deploy/push && sudo chmod 400 deploy/push/*
+docker compose up -d api
+docker compose logs api | grep '"push notifications"'   # shows ios and android true
+```
+
+**What a notification shows** is set by `PUSH_PREVIEW` in `.env`. Apple and Google carry
+whatever is shown, so the default, `none`, says only "New message". `sender` adds the sender's
+name, and `subject` adds the sender and the subject. Only unread mail arriving in the inbox is
+announced: not spam, not other folders, not mail older than 15 minutes (such as an import).
+
 ### Monitoring and alerts
 
 A server cannot report its own outage, so the alerts come from outside: [Healthchecks.io](https://healthchecks.io)

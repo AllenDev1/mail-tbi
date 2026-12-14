@@ -55,6 +55,23 @@ export class TbiApi {
     return request<Me>(this.t, 'GET', '/api/auth/me')
   }
 
+  // --- push notifications (mobile app)
+  /**
+   * Which platforms the server can notify, whether this session's phone is registered, and what a
+   * notification shows: nothing of the message, the sender, or the sender and subject.
+   */
+  pushStatus() {
+    return request<{ ios: boolean; android: boolean; registered: boolean; preview: 'none' | 'sender' | 'subject' }>(this.t, 'GET', '/api/push/device')
+  }
+  /** Registers this phone's native token (APNs or FCM). enabled is false when the server has no credentials for the platform. */
+  registerPush(token: string, platform: 'ios' | 'android') {
+    return request<{ enabled: boolean }>(this.t, 'PUT', '/api/push/device', { token, platform })
+  }
+  /** Stops notifications to this phone. Signing out does this too. */
+  unregisterPush() {
+    return request<void>(this.t, 'DELETE', '/api/push/device')
+  }
+
   // --- admin
   users() {
     return request<AdminUser[]>(this.t, 'GET', '/api/admin/users')

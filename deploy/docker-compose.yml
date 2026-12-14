@@ -141,6 +141,16 @@ services:
       SESSION_IDLE: ${SESSION_IDLE:-168h}
       ADMIN_REQUIRE_2FA: ${ADMIN_REQUIRE_2FA:-true}
       CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+      # Push notifications to the mobile app (docs/DEPLOYMENT.md). A platform
+      # stays off while its key file is missing from deploy/push/.
+      PUSH_PREVIEW: ${PUSH_PREVIEW:-none}
+      APNS_KEY_FILE: /run/push/apns.p8
+      APNS_KEY_ID: ${APNS_KEY_ID:-}
+      APNS_TEAM_ID: ${APNS_TEAM_ID:-}
+      APNS_TOPIC: ${APNS_TOPIC:-com.thebrilliantideas.mail}
+      FCM_CREDENTIALS_FILE: /run/push/fcm.json
+    volumes:
+      - ./push:/run/push:ro
     mem_limit: 128m
 
   # One-shot setup of Stalwart (first install, and after changing .env):

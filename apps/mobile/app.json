@@ -28,6 +28,14 @@
     "plugins": [
       "expo-secure-store",
       "expo-router",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#F5836B",
+          "defaultChannel": "mail"
+        }
+      ],
       "./plugins/with-windows-cmake"
     ],
     "extra": {

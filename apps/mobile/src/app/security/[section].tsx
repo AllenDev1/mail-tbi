@@ -5,7 +5,7 @@ import { useHeaderHeight } from 'expo-router/react-navigation'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { api } from '../../lib/api'
 import { useSession } from '../../lib/session'
-import { Addresses, ChangePassword, Devices, MailApps, SECTION_TITLES, TwoFactor, type SectionKey } from '../../components/AccountSections'
+import { Addresses, ChangePassword, Devices, MailApps, NotificationSettings, SECTION_TITLES, TwoFactor, type SectionKey } from '../../components/AccountSections'
 import { EmptyState } from '../../components/ui'
 
 /** One page of account settings, opened from the Account list. */
@@ -25,6 +25,7 @@ export default function SecuritySection() {
     case 'mail-apps': body = <MailApps login={me.login} twoFactor={!!me.twoFactor} />; break
     case 'devices': body = <Devices onDone={() => signOut(false)} />; break
     case 'addresses': body = <Addresses addresses={me.addresses} />; break
+    case 'notifications': body = <NotificationSettings />; break
     default: body = <EmptyState icon="shield" title="Not found" body="This setting does not exist." />
   }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"time"
 )
@@ -31,7 +32,30 @@ type Config struct {
 	// The address Stalwart sees the API connect from. The service account's
 	// password and passwords of users with two-step sign-in only work from it.
 	APISourceIP string
+
+	// Push notifications to the mobile app. Each platform is on only when its
+	// credentials are set; see docs/DEPLOYMENT.md, "Push notifications".
+	Push Push
 }
+
+// Push holds the credentials for Apple (APNs) and Google (FCM) push, and how
+// much of a message a notification may show.
+type Push struct {
+	// none: "New message" only; sender: adds the sender's name; subject: adds
+	// the subject too. Apple and Google carry whatever is shown.
+	Preview string
+
+	APNsKeyFile string // the .p8 key from the Apple developer account
+	APNsKeyID   string
+	APNsTeamID  string
+	APNsTopic   string // the app's bundle identifier
+
+	FCMCredentialsFile string // a Firebase service account's JSON key
+	FCMAPIURL          string // tests point this at a fake
+}
+
+// PushPreviews are the allowed values of PUSH_PREVIEW.
+var PushPreviews = []string{"none", "sender", "subject"}
 
 // Load reads the API configuration. Provisioning (`api provision`) needs only
 // part of it and passes requireAll=false.
@@ -64,6 +88,19 @@ func Load(requireAll bool) (*Config, error) {
 	}
 	c.SecureCookies = strings.HasPrefix(c.PublicURL, "https://")
 	c.AdminRequire2FA = !strings.EqualFold(os.Getenv("ADMIN_REQUIRE_2FA"), "false")
+
+	c.Push = Push{
+		Preview:            strings.ToLower(env("PUSH_PREVIEW", "none")),
+		APNsKeyFile:        os.Getenv("APNS_KEY_FILE"),
+		APNsKeyID:          strings.TrimSpace(os.Getenv("APNS_KEY_ID")),
+		APNsTeamID:         strings.TrimSpace(os.Getenv("APNS_TEAM_ID")),
+		APNsTopic:          env("APNS_TOPIC", "com.thebrilliantideas.mail"),
+		FCMCredentialsFile: os.Getenv("FCM_CREDENTIALS_FILE"),
+		FCMAPIURL:          strings.TrimRight(env("FCM_API_URL", "https://fcm.googleapis.com"), "/"),
+	}
+	if !slices.Contains(PushPreviews, c.Push.Preview) {
+		return nil, fmt.Errorf("PUSH_PREVIEW: %q is not one of %s", c.Push.Preview, strings.Join(PushPreviews, ", "))
+	}
 
 	required := map[string]string{
 		"MAIL_HOSTNAME":           c.MailHostname,

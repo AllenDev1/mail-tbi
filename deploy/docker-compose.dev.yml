@@ -96,6 +96,16 @@ services:
       PUBLIC_URL: http://localhost:5199
       DATABASE_URL: postgres://tbi:dev-app@postgres:5432/tbi?sslmode=disable
       ADMIN_REQUIRE_2FA: "true"
+      # Push notifications to a dev build of the app: off until keys are in
+      # deploy/push/ (git-ignored), as in production. Dev mail is made up, so
+      # notifications show the sender and subject unless .env.dev says otherwise.
+      PUSH_PREVIEW: ${PUSH_PREVIEW:-subject}
+      APNS_KEY_FILE: /run/push/apns.p8
+      APNS_KEY_ID: ${APNS_KEY_ID:-}
+      APNS_TEAM_ID: ${APNS_TEAM_ID:-}
+      FCM_CREDENTIALS_FILE: /run/push/fcm.json
+    volumes:
+      - ./push:/run/push:ro
     # If 8000 is taken: DEV_API_PORT=8001, and API_URL=http://127.0.0.1:8001 for Vite.
     ports: ["127.0.0.1:${DEV_API_PORT:-8000}:8000"]
 

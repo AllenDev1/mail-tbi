@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
 import type { AppPassword, MailServerSettings, NewAppPassword } from '@tbi/jmap'
 import { api } from '../lib/api'
 import { errorText } from '../lib/errors'
+import { disablePush, enablePush, pushState, type PushPreview, type PushState } from '../lib/notifications'
 import { useSession } from '../lib/session'
 import { useThemedStyles, type Colors } from '../lib/theme'
 import { Icon } from './Icon'
@@ -20,6 +21,7 @@ export const SECTION_TITLES = {
   'mail-apps': 'Mail apps',
   devices: 'Devices',
   addresses: 'Your addresses',
+  notifications: 'Notifications',
 } as const
 export type SectionKey = keyof typeof SECTION_TITLES
 
@@ -366,6 +368,55 @@ export function Devices({ onDone }: { onDone: () => void }) {
       <Text style={s.small}>Mail apps that use an app password stay signed in: remove their app password in Mail apps. Sessions also end by themselves after a week without use.</Text>
       {!!error && <Notice kind="error">{error}</Notice>}
       <Button title="Sign out everywhere" busy={busy} onPress={all} style={s.alignStart} />
+    </Section>
+  )
+}
+
+// ------------------------------------------------------- notifications
+
+const PREVIEW_TEXT: Record<PushPreview, string> = {
+  none: 'To keep your mail private, a notification says only that a message arrived, not who sent it or what it is about.',
+  sender: 'A notification shows who sent the message, but not its subject.',
+  subject: 'A notification shows who sent the message and its subject.',
+}
+
+export function NotificationSettings() {
+  const { s } = useThemedStyles(makeStyles)
+  const [state, setState] = useState<PushState>()
+  const [preview, setPreview] = useState<PushPreview>('none')
+  const { busy, error, setError, run } = useRunner()
+
+  const load = useCallback(() => {
+    pushState().then((r) => { setState(r.state); setPreview(r.preview) }, (e) => { setError(errorText(e)); setState('off') })
+  }, [setError])
+  useEffect(load, [load])
+  // Coming back from the phone's settings shows the new permission.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') load() })
+    return () => sub.remove()
+  }, [load])
+
+  if (!state) return <Section><ActivityIndicator /></Section>
+
+  const turnOn = () => void run(async () => setState(await enablePush(true)))
+  const turnOff = () => void run(async () => { await disablePush(); setState('off') })
+
+  return (
+    <Section>
+      {state === 'on' && <Text style={s.p}>New mail in your inbox shows up as a notification on this phone.</Text>}
+      {state === 'off' && <Text style={s.p}>Notifications are off on this phone. Turn them on to hear about new mail in your inbox.</Text>}
+      {state === 'denied' && (
+        <Text style={s.p}>Notifications for TBI Mail are turned off in this phone&apos;s settings. Allow them there, then come back.</Text>
+      )}
+      {state === 'unavailable' && (
+        <Text style={s.p}>Notifications are not set up for this version of the app yet. Your administrator can turn them on.</Text>
+      )}
+      {state === 'unsupported' && <Text style={s.p}>Notifications work in the iPhone and Android apps.</Text>}
+      {(state === 'on' || state === 'off') && <Text style={s.small}>{PREVIEW_TEXT[preview]}</Text>}
+      {!!error && <Notice kind="error">{error}</Notice>}
+      {state === 'on' && <Button title="Turn off" busy={busy} onPress={turnOff} style={s.alignStart} />}
+      {state === 'off' && <Button variant="primary" title="Turn on" busy={busy} onPress={turnOn} style={s.alignStart} />}
+      {state === 'denied' && <Button title="Open settings" icon="bell" onPress={() => void Linking.openSettings()} style={s.alignStart} />}
     </Section>
   )
 }

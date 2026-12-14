@@ -19,6 +19,7 @@ import (
 	"github.com/AllenDev1/mail-tbi/backend/internal/db"
 	"github.com/AllenDev1/mail-tbi/backend/internal/httpx"
 	"github.com/AllenDev1/mail-tbi/backend/internal/jmap"
+	"github.com/AllenDev1/mail-tbi/backend/internal/push"
 	"github.com/AllenDev1/mail-tbi/backend/internal/queue"
 	"github.com/AllenDev1/mail-tbi/backend/internal/stalwart"
 )
@@ -67,6 +68,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	pushSvc := push.New(pool, st, authSvc, cfg)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
@@ -79,9 +81,11 @@ func run() error {
 	authSvc.Routes(mux)
 	proxy.Routes(mux)
 	adminSvc.Routes(mux)
+	pushSvc.Routes(mux)
 
 	q.Handle("sessions.cleanup", func(ctx context.Context, _ json.RawMessage) error { return authSvc.CleanupExpired(ctx) })
 	adminSvc.RegisterJobs(q)
+	go pushSvc.Run(ctx)
 	go q.Run(ctx, []queue.Recurring{
 		{Kind: "sessions.cleanup", Every: time.Hour},
 		{Kind: "dns.check", Every: 24 * time.Hour},

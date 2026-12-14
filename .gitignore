@@ -16,6 +16,10 @@ apps/mobile/android/
 *.p12
 *.key
 *.mobileprovision
+# Push notification keys (APNs .p8 is covered above; the Firebase service account here)
+deploy/push/
+# Firebase app config: apps/mobile/app.config.js reads it when present
+google-services.json
 
 # Go
 backend/api

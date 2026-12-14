@@ -42,6 +42,10 @@ export default function AccountScreen() {
       )}
 
       <Group>
+        <Row icon="bell" title={SECTION_TITLES.notifications} onPress={() => open('notifications')} />
+      </Group>
+
+      <Group>
         <Row icon="shield" title={SECTION_TITLES['two-step']} value={me.twoFactor ? 'On' : 'Off'} onPress={() => open('two-step')} />
         <Row icon="lock" title={SECTION_TITLES.password} onPress={() => open('password')} />
         <Row icon="apps" title={SECTION_TITLES['mail-apps']} onPress={() => open('mail-apps')} />
