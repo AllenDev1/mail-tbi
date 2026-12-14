@@ -1,14 +1,23 @@
-import { useRef, useState } from 'react'
-import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type TextInputInstance } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { useRef, useState, type Ref } from 'react'
+import {
+  ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  type TextInputInstance, type TextInputProps,
+} from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Me } from '@tbi/jmap'
 import { signIn, verifySignIn } from '../lib/api'
 import { errorText } from '../lib/errors'
-import { useThemedStyles, type Colors } from '../lib/theme'
-import { Button, Field, Input, Notice, PasswordInput } from './ui'
+import { dark, useThemedStyles, type Colors } from '../lib/theme'
+import { CORAL_GLASS, Glass, hasGlass } from './Glass'
+import { Icon, type IconName } from './Icon'
+import { Notice } from './ui'
+
+// The page follows the phone's appearance like the rest of the app. The card is Liquid Glass
+// on iOS 26 and later, and the theme's solid surface elsewhere.
 
 export function LoginScreen({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
-  const { s } = useThemedStyles(makeStyles)
+  const { c, s } = useThemedStyles(makeStyles)
+  const insets = useSafeAreaInsets()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -19,8 +28,8 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
   const passwordRef = useRef<TextInputInstance>(null)
 
   async function submit() {
-    if (!challenge && (!email.trim() || !password)) return setError('Enter your email address and password.')
-    if (challenge && !code.trim()) return setError('Enter the code from your authenticator app.')
+    if (!challenge && (!email.trim() || !password)) return setError('Enter your email and password.')
+    if (challenge && !code.trim()) return setError('Enter your code.')
     setBusy(true)
     setError('')
     try {
@@ -40,59 +49,122 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
     }
   }
 
+  const label = busy ? 'Signing in…' : challenge ? 'Verify' : 'Sign in'
+
   return (
-    <SafeAreaView style={s.fill}>
-      <KeyboardAvoidingView style={s.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <View style={s.fill}>
+      <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {/* Scrolls when the keyboard leaves too little room, instead of squeezing the form. */}
-        <ScrollView contentContainerStyle={s.login} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
+        <ScrollView style={s.flex} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
+          contentContainerStyle={[s.scroll, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}>
           <Image source={require('../../assets/logo-mark.png')} style={s.logo} resizeMode="contain" accessibilityIgnoresInvertColors />
-          <View style={s.head}>
-            <Text style={s.h1} accessibilityRole="header">{challenge ? 'Two-step sign-in' : 'Sign in to Mail'}</Text>
-            <Text style={s.lead}>
-              {challenge
-                ? 'Enter the 6-digit code from your authenticator app, or one of your recovery codes.'
-                : 'Use your company email address and password.'}
-            </Text>
-          </View>
-          {challenge ? (
-            <Field label="Code">
-              <Input placeholder="123456" autoFocus keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode"
-                accessibilityLabel="Code" value={code} onChangeText={setCode} onSubmitEditing={submit} returnKeyType="go" />
-            </Field>
-          ) : (
-            <View style={{ gap: 16 }}>
-              <Field label="Work email">
-                <Input placeholder="you@thebrilliantideas.com" autoCapitalize="none" autoCorrect={false} autoComplete="email"
-                  keyboardType="email-address" textContentType="username" accessibilityLabel="Work email" value={email}
-                  onChangeText={setEmail} returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => passwordRef.current?.focus()} />
-              </Field>
-              <Field label="Password">
-                <PasswordInput ref={passwordRef} placeholder="Password" textContentType="password" autoComplete="current-password"
-                  accessibilityLabel="Password" value={password} onChangeText={setPassword} onSubmitEditing={submit} returnKeyType="go" />
-              </Field>
-            </View>
-          )}
-          {!!error && <Notice kind="error">{error}</Notice>}
-          <Button variant="primary" title={busy ? 'Signing in…' : challenge ? 'Verify' : 'Sign in'} busy={busy} onPress={submit} />
-          {!!challenge && (
-            <Pressable onPress={() => { setChallenge(''); setCode(''); setError('') }} hitSlop={10} accessibilityRole="button">
-              <Text style={s.link}>Start over</Text>
+
+          <Glass style={s.card} fallback={c.surface}>
+            {challenge ? (
+              <LoginField label="Authenticator code" icon="key" autoFocus keyboardType="number-pad" autoComplete="one-time-code"
+                textContentType="oneTimeCode" value={code} onChangeText={setCode} onSubmitEditing={submit} returnKeyType="go" />
+            ) : (
+              <View style={s.fields}>
+                <LoginField label="Email" icon="mail" autoCapitalize="none" autoCorrect={false}
+                  autoComplete="email" keyboardType="email-address" textContentType="username" value={email} onChangeText={setEmail}
+                  returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => passwordRef.current?.focus()} />
+                <LoginField ref={passwordRef} label="Password" icon="lock" secret textContentType="password"
+                  autoComplete="current-password" value={password} onChangeText={setPassword} onSubmitEditing={submit} returnKeyType="go" />
+              </View>
+            )}
+
+            {!!error && <Notice kind="error">{error}</Notice>}
+
+            {/* iOS 26: coral-tinted glass that responds to touch, white label. Elsewhere the solid coral button. */}
+            <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={submit}
+              style={({ pressed }) => [hasGlass ? s.buttonHit : [s.button, s.buttonSolid, pressed && s.pressed], busy && s.busy]}>
+              {hasGlass ? (
+                <Glass style={s.button} tint={c === dark ? CORAL_GLASS.dark : CORAL_GLASS.light} interactive>
+                  {busy && <ActivityIndicator color={c.white} />}
+                  <Text style={[s.buttonText, { color: c.white }]}>{label}</Text>
+                </Glass>
+              ) : (
+                <>
+                  {busy && <ActivityIndicator color={c.onCoral} />}
+                  <Text style={[s.buttonText, { color: c.onCoral }]}>{label}</Text>
+                </>
+              )}
             </Pressable>
-          )}
-          <Text style={s.fine}>Private company system. Your mail stays on company servers.</Text>
+
+            {!!challenge && (
+              <Pressable onPress={() => { setChallenge(''); setCode(''); setError('') }} hitSlop={10} accessibilityRole="button">
+                <Text style={s.link}>Back</Text>
+              </Pressable>
+            )}
+          </Glass>
         </ScrollView>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
+  )
+}
+
+/** A label over a rounded input with a leading icon. The whole box focuses the input, the icon included. */
+function LoginField({ ref, label, icon, secret, ...props }: TextInputProps & {
+  ref?: Ref<TextInputInstance>; label: string; icon: IconName; secret?: boolean
+}) {
+  const { c, s } = useThemedStyles(makeStyles)
+  const inner = useRef<TextInputInstance>(null)
+  const [focused, setFocused] = useState(false)
+  const [shown, setShown] = useState(false)
+  return (
+    <View style={s.field}>
+      <Text style={s.label}>{label}</Text>
+      <Pressable onPress={() => inner.current?.focus()} accessible={false} style={[s.box, focused && s.boxFocused]}>
+        <Icon name={icon} size={19} color={focused ? c.link : c.muted} />
+        <TextInput placeholderTextColor={c.muted} accessibilityLabel={label} selectionColor={c.coral}
+          ref={(el) => {
+            inner.current = el
+            if (typeof ref === 'function') ref(el)
+            else if (ref) ref.current = el
+          }}
+          {...(secret && { autoCapitalize: 'none', autoCorrect: false, spellCheck: false })}
+          {...props} secureTextEntry={secret && !shown}
+          onFocus={(e) => { setFocused(true); props.onFocus?.(e) }}
+          onBlur={(e) => { setFocused(false); props.onBlur?.(e) }}
+          style={s.input} />
+        {secret && (
+          <Pressable onPress={() => setShown(!shown)} hitSlop={8} style={s.eye} accessibilityRole="button"
+            accessibilityLabel={shown ? 'Hide password' : 'Show password'}>
+            <Icon name={shown ? 'eyeOff' : 'eye'} size={20} color={c.muted} />
+          </Pressable>
+        )}
+      </Pressable>
+    </View>
   )
 }
 
 const makeStyles = (c: Colors) => StyleSheet.create({
   fill: { flex: 1, backgroundColor: c.paper },
-  login: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 28, paddingVertical: 32, gap: 24 },
-  logo: { width: 60, height: 72 },
-  head: { gap: 8 },
-  h1: { fontSize: 30, lineHeight: 36, fontWeight: '700', color: c.ink, letterSpacing: -0.4 },
-  lead: { fontSize: 15, lineHeight: 21, color: c.muted },
+  flex: { flex: 1 },
+  scroll: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 20, gap: 28 },
+  logo: { width: 72, height: 86, alignSelf: 'center' },
+  card: {
+    gap: 26, paddingHorizontal: 24, paddingTop: 30, paddingBottom: 26, borderRadius: 32,
+    // Only drawn where there is no glass, which brings its own edge.
+    ...(!hasGlass && { borderWidth: StyleSheet.hairlineWidth, borderColor: c.line }),
+  },
+  fields: { gap: 18 },
+  field: { gap: 8 },
+  label: { fontSize: 13, fontWeight: '600', color: c.muted, marginLeft: 4 },
+  // A faint fill that works on the glass and on the solid card, darker or lighter than what is under it.
+  box: {
+    flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 54, paddingHorizontal: 16, borderRadius: 16,
+    backgroundColor: c === dark ? 'rgba(255,255,255,0.06)' : 'rgba(29,34,56,0.045)',
+    borderWidth: 1.5, borderColor: 'transparent',
+  },
+  boxFocused: { borderColor: c.focus, backgroundColor: c === dark ? 'rgba(245,131,107,0.08)' : 'rgba(245,131,107,0.06)' },
+  input: { flex: 1, minHeight: 50, fontSize: 16, color: c.ink, paddingHorizontal: 0, paddingVertical: 12 },
+  eye: { height: 50, justifyContent: 'center' },
+  buttonHit: { borderRadius: 26, marginTop: 4 },
+  button: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 52, borderRadius: 26 },
+  buttonSolid: { backgroundColor: c.coral, marginTop: 4 },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.985 }] },
+  busy: { opacity: 0.7 },
+  buttonText: { fontSize: 16, fontWeight: '700' },
   link: { color: c.link, textAlign: 'center', fontWeight: '600' },
-  fine: { color: c.muted, fontSize: 12, textAlign: 'center' },
 })

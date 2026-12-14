@@ -16,7 +16,7 @@ import { ActionSheet, type SheetOption } from '../components/ActionSheet'
 import { Icon, type IconName } from '../components/Icon'
 import { MessageRow, type SwipeAction } from '../components/MessageRow'
 import { Avatar, Button, EmptyState, Notice, SNACK_SPACE } from '../components/ui'
-import { Glass, hasGlass } from '../components/Glass'
+import { CORAL_GLASS, Glass, hasGlass } from '../components/Glass'
 import { useSidebar, type SidebarItem } from '../components/Sidebar'
 import { alert } from '../components/Dialog'
 
@@ -389,7 +389,7 @@ export default function InboxScreen() {
               {/* iOS 26: Liquid Glass tinted a deeper coral, see-through enough to show the list
                   under it and dark enough for the white label. Elsewhere the solid coral button. */}
               {hasGlass ? (
-                <Glass style={s.fabGlass} tint={c === dark ? FAB_TINT.dark : FAB_TINT.light} interactive>{fabContent}</Glass>
+                <Glass style={s.fabGlass} tint={c === dark ? CORAL_GLASS.dark : CORAL_GLASS.light} interactive>{fabContent}</Glass>
               ) : fabContent}
             </Pressable>
           </Link.AppleZoom>
@@ -402,10 +402,6 @@ export default function InboxScreen() {
     </View>
   )
 }
-
-// The logo coral darkened until the white label passes 4.5:1 on the glass. Light mode tints
-// more, as the white list under the glass lightens it.
-const FAB_TINT = { dark: '#c94f36cc', light: '#b8432ef0' }
 
 const makeStyles = (c: Colors) => StyleSheet.create({
   fill: { flex: 1, backgroundColor: c.surface },
