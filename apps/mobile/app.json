@@ -18,8 +18,9 @@
     "android": {
       "package": "com.thebrilliantideas.mail",
       "adaptiveIcon": {
-        "backgroundColor": "#1D2238",
-        "foregroundImage": "./assets/brand-adaptive.png"
+        "backgroundColor": "#F5836B",
+        "foregroundImage": "./assets/brand-adaptive.png",
+        "monochromeImage": "./assets/brand-monochrome.png"
       },
       "allowBackup": false,
       "predictiveBackGestureEnabled": false
