@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
-  Animated, BackHandler, Easing, Image, PanResponder, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions,
+  ActivityIndicator, Animated, BackHandler, Easing, Image, PanResponder, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions,
 } from 'react-native'
 import { router } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -133,10 +133,26 @@ export function SidebarHost({ children }: { children: ReactNode }) {
 function Menu({ content, close, width }: { content: SidebarContent | null; close: () => void; width: number }) {
   const { c, s } = useThemedStyles(makeStyles)
   const insets = useSafeAreaInsets()
-  const { me } = useSession()
+  const { me, accounts, accountId, switchAccount } = useSession()
   const name = me.displayName || me.login
   const go = (fn: () => void) => { close(); fn() }
   const account = () => go(() => router.push('/account'))
+  // Tapping your name swaps the mailboxes for the accounts on this phone.
+  const [picking, setPicking] = useState(false)
+  const [switching, setSwitching] = useState<string | null>(null)
+  const others = accounts.filter((a) => a.id !== accountId)
+
+  const togglePicking = () => {
+    Haptics.selectionAsync().catch(() => {})
+    setPicking(!picking)
+  }
+  const switchTo = (id: string) => {
+    if (switching) return
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {})
+    setSwitching(id)
+    // The app starts afresh on the other account's inbox; on failure the session shows why.
+    switchAccount(id).catch(() => setSwitching(null))
+  }
 
   return (
     <View style={[s.menu, { width, paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 }]}>
@@ -145,15 +161,48 @@ function Menu({ content, close, width }: { content: SidebarContent | null; close
         <Text style={s.brandText} numberOfLines={2}>The Brilliant Ideas</Text>
       </View>
 
-      <Pressable onPress={account} accessibilityRole="button" accessibilityLabel={`${name}, account and settings`}
+      <Pressable onPress={togglePicking} accessibilityRole="button" accessibilityState={{ expanded: picking }}
+        accessibilityLabel={`${name}, ${me.login}`} accessibilityHint={picking ? 'Shows your mailboxes' : 'Shows your accounts'}
         style={({ pressed }) => [s.me, pressed && { backgroundColor: c.sand }]}>
         <Avatar name={name} seed={me.login} size={40} />
         <View style={{ flex: 1 }}>
           <Text style={s.meName} numberOfLines={1}>{name}</Text>
           <Text style={s.meLogin} numberOfLines={1}>{me.login}</Text>
         </View>
+        <View style={picking && s.flip}><Icon name="chevronD" size={18} color={c.muted} /></View>
       </Pressable>
 
+      {picking ? (
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={s.list}>
+          {others.map((a) => {
+            const label = a.displayName || a.login
+            return (
+              <Pressable key={a.id} onPress={() => switchTo(a.id)} disabled={!!switching} accessibilityRole="button"
+                accessibilityLabel={`Switch to ${label}${a.login && a.login !== label ? `, ${a.login}` : ''}`}
+                accessibilityState={{ busy: switching === a.id, disabled: !!switching }}
+                style={({ pressed }) => [s.account, pressed && { backgroundColor: c.sand }]}>
+                <View style={s.lead}><Avatar name={label || '?'} seed={a.login || a.id} size={32} /></View>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.rowText} numberOfLines={1}>{label}</Text>
+                  {!!a.login && a.login !== label && <Text style={s.meLogin} numberOfLines={1}>{a.login}</Text>}
+                </View>
+                {switching === a.id && <ActivityIndicator color={c.coral} />}
+              </Pressable>
+            )
+          })}
+          <Pressable onPress={() => go(() => router.push('/add-account'))} accessibilityRole="button" disabled={!!switching}
+            style={({ pressed }) => [s.row, pressed && { backgroundColor: c.sand }]}>
+            <View style={s.lead}><Icon name="plus" size={22} color={c.ink2} /></View>
+            <Text style={s.rowText} numberOfLines={1}>Add another account</Text>
+          </Pressable>
+          <View style={s.divider} />
+          <Pressable onPress={account} accessibilityRole="button" disabled={!!switching}
+            style={({ pressed }) => [s.row, pressed && { backgroundColor: c.sand }]}>
+            <View style={s.lead}><Icon name="shield" size={22} color={c.ink2} /></View>
+            <Text style={s.rowText} numberOfLines={1}>Account and settings</Text>
+          </Pressable>
+        </ScrollView>
+      ) : (
       <ScrollView style={{ flex: 1 }} contentContainerStyle={s.list}>
         {content?.items.map((v) => (
           <Pressable key={v.key} onPress={() => go(() => content.onSelect(v.key))}
@@ -172,6 +221,7 @@ function Menu({ content, close, width }: { content: SidebarContent | null; close
           <Text style={s.rowText} numberOfLines={1}>Account and settings</Text>
         </Pressable>
       </ScrollView>
+      )}
 
       <Text style={s.foot}>Company-hosted · encrypted at rest</Text>
     </View>
@@ -195,6 +245,8 @@ const makeStyles = (c: Colors) => StyleSheet.create({
   me: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 16 },
   meName: { fontSize: 15, fontWeight: '700', color: c.ink },
   meLogin: { fontSize: 13, color: c.muted },
+  flip: { transform: [{ rotate: '180deg' }] },
+  account: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 56, paddingHorizontal: 12, borderRadius: 25 },
   list: { paddingTop: 12, paddingBottom: 8, gap: 2 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 50, paddingHorizontal: 12, borderRadius: 25 },
   rowActive: { backgroundColor: c.activeBg },

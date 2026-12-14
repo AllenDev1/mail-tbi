@@ -123,14 +123,23 @@ func (f *fcm) accessToken(ctx context.Context) (string, error) {
 
 func (f *fcm) send(ctx context.Context, d Device, n Notification) (bool, error) {
 	note := map[string]string{"body": n.Body}
-	if n.Title != "" {
+	// Android has no subtitle: the address the mail arrived at joins the title.
+	switch {
+	case n.Title != "" && n.To != "":
+		note["title"] = n.Title + " · " + n.To
+	case n.Title != "":
 		note["title"] = n.Title
+	case n.To != "":
+		note["title"] = n.To
 	}
 	androidNote := map[string]string{"channel_id": androidChannel, "sound": "default"}
 	data := map[string]string{}
 	if n.ThreadID != "" {
 		data["threadId"], data["emailId"] = n.ThreadID, n.EmailID
 		androidNote["tag"] = n.EmailID // one notification per message, replaced if sent twice
+	}
+	if n.Account != "" {
+		data["account"] = n.Account
 	}
 	msg := map[string]any{"message": map[string]any{
 		"token":        d.Token,

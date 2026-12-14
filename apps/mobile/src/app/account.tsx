@@ -15,13 +15,14 @@ export default function AccountScreen() {
   const { s } = useThemedStyles(makeStyles)
   const insets = useSafeAreaInsets()
   const router = useRouter()
-  const { me, signOut } = useSession()
+  const { me, accounts, signOut } = useSession()
   const [signingOut, setSigningOut] = useState(false)
   const name = me.displayName || me.login
   const open = (section: SectionKey) => router.push({ pathname: '/security/[section]', params: { section } })
 
   function confirmSignOut() {
-    alert('Sign out?', `You'll need your password to sign in to ${me.login} again.`, [
+    const others = accounts.length > 1 ? ' Your other accounts on this phone stay signed in.' : ''
+    alert('Sign out?', `You'll need your password to sign in to ${me.login} again.${others}`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Sign out', style: 'destructive', onPress: async () => { setSigningOut(true); await signOut() } },
     ])

@@ -118,15 +118,25 @@ func (a *apns) post(ctx context.Context, sandbox bool, token string, n Notificat
 	if n.Title != "" {
 		alert["title"] = n.Title
 	}
+	if n.To != "" {
+		alert["subtitle"] = n.To
+	}
 	aps := map[string]any{"alert": alert, "sound": "default"}
 	if n.ThreadID != "" {
 		aps["thread-id"] = n.ThreadID
 	}
 	payload := map[string]any{"aps": aps}
+	// expo-notifications hands the app the "body" object of a remote
+	// notification as its data.
+	data := map[string]string{}
 	if n.ThreadID != "" {
-		// expo-notifications hands the app the "body" object of a remote
-		// notification as its data.
-		payload["body"] = map[string]string{"threadId": n.ThreadID, "emailId": n.EmailID}
+		data["threadId"], data["emailId"] = n.ThreadID, n.EmailID
+	}
+	if n.Account != "" {
+		data["account"] = n.Account
+	}
+	if len(data) > 0 {
+		payload["body"] = data
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {

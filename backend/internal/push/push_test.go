@@ -147,13 +147,32 @@ func TestAPNsFallsBackToSandbox(t *testing.T) {
 			_ = json.NewDecoder(r.Body).Decode(&got)
 		})
 	sandbox, err := a.send(context.Background(), Device{Token: "abc123", Platform: "ios"},
-		Notification{Title: "Ana", Body: "Hi", ThreadID: "t1", EmailID: "e1"})
+		Notification{Title: "Ana", Body: "Hi", ThreadID: "t1", EmailID: "e1", Account: "a1", To: "me@example.com"})
 	if err != nil || !sandbox {
 		t.Fatalf("send: sandbox=%v err=%v", sandbox, err)
 	}
 	aps := got["aps"].(map[string]any)
-	if aps["thread-id"] != "t1" || got["body"].(map[string]any)["threadId"] != "t1" || aps["alert"].(map[string]any)["title"] != "Ana" {
+	alert := aps["alert"].(map[string]any)
+	data := got["body"].(map[string]any)
+	if aps["thread-id"] != "t1" || data["threadId"] != "t1" || data["account"] != "a1" || alert["title"] != "Ana" || alert["subtitle"] != "me@example.com" {
 		t.Fatalf("payload: %v", got)
+	}
+}
+
+func TestAddressed(t *testing.T) {
+	n := Notification{Body: "New message", ThreadID: "t1"}
+	one := Device{Account: "a1"}
+	two := Device{Account: "a2", Multi: true}
+	quiet := &Service{preview: "none"}
+	if got := quiet.addressed(n, two, "me@example.com"); got.Account != "a2" || got.To != "" {
+		t.Fatalf("preview none must not show the address: %+v", got)
+	}
+	shown := &Service{preview: "sender"}
+	if got := shown.addressed(n, one, "me@example.com"); got.Account != "a1" || got.To != "" {
+		t.Fatalf("one account needs no address: %+v", got)
+	}
+	if got := shown.addressed(n, two, "me@example.com"); got.To != "me@example.com" {
+		t.Fatalf("several accounts with a sender preview: %+v", got)
 	}
 }
 
@@ -228,8 +247,19 @@ func TestFCM(t *testing.T) {
 	if m["token"] != "tok" || m["data"].(map[string]any)["threadId"] != "t1" || an["channel_id"] != "mail" {
 		t.Fatalf("message: %v", sent)
 	}
+
 	if _, ok := m["notification"].(map[string]any)["title"]; ok {
 		t.Fatal("an empty title should be left out")
+	}
+
+	// A phone with several accounts: the address joins the title, the account id rides in the data.
+	addressed := Notification{Title: "Ana", Body: "Hi", ThreadID: "t1", EmailID: "e1", Account: "a1", To: "me@example.com"}
+	if _, err := f.send(context.Background(), Device{Token: "tok", Platform: "android"}, addressed); err != nil {
+		t.Fatal(err)
+	}
+	m = sent["message"].(map[string]any)
+	if m["notification"].(map[string]any)["title"] != "Ana · me@example.com" || m["data"].(map[string]any)["account"] != "a1" {
+		t.Fatalf("addressed message: %v", sent)
 	}
 
 	unregistered = true

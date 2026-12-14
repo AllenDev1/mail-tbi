@@ -36,6 +36,12 @@ type Notification struct {
 	Body     string
 	ThreadID string // the conversation the app opens when tapped; empty for a summary
 	EmailID  string
+	// Account is the app's own opaque name for the account the mail arrived
+	// in, so a tap opens that account on a phone signed in to several.
+	Account string
+	// To is the address the mail arrived at, shown on a phone signed in to
+	// several accounts when the preview already shows the sender.
+	To string
 }
 
 // Device is a registered phone.
@@ -43,6 +49,8 @@ type Device struct {
 	Token    string
 	Platform string // "ios" | "android"
 	Sandbox  bool   // iOS development build: Apple's sandbox server
+	Account  string // the app's name for the account (see Notification.Account)
+	Multi    bool   // the phone is signed in to more than one account
 }
 
 // errGone means the token no longer reaches the app (uninstalled, or the
@@ -105,6 +113,9 @@ func (s *Service) Routes(mux *http.ServeMux) {
 // Device tokens are hex (APNs) or URL-safe base64 with a colon (FCM).
 var tokenRe = regexp.MustCompile(`^[A-Za-z0-9_:\-.]+$`)
 
+// The app's name for an account: short, opaque, safe to pass through Apple and Google.
+var accountRe = regexp.MustCompile(`^[A-Za-z0-9_\-]{0,64}$`)
+
 func (s *Service) handleStatus(w http.ResponseWriter, r *http.Request) {
 	sess := auth.FromContext(r.Context())
 	var registered bool
@@ -123,7 +134,8 @@ func (s *Service) handleStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleRegister links this phone to the session. A session has one phone, so
-// a new token (tokens change now and then) replaces the old one.
+// a new token (tokens change now and then) replaces the old one. A phone signed
+// in to several accounts registers once with each account's session.
 func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) {
 	sess := auth.FromContext(r.Context())
 	if sess.Client != "mobile" {
@@ -133,6 +145,7 @@ func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Token    string `json:"token"`
 		Platform string `json:"platform"`
+		Account  string `json:"account"` // optional: the app's name for this account
 	}
 	if !httpx.Decode(w, r, &in) {
 		return
@@ -143,6 +156,10 @@ func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(in.Token) < 16 || len(in.Token) > 4096 || !tokenRe.MatchString(in.Token) {
 		httpx.Error(w, http.StatusBadRequest, "invalid device token")
+		return
+	}
+	if !accountRe.MatchString(in.Account) {
+		httpx.Error(w, http.StatusBadRequest, "invalid account name")
 		return
 	}
 	if s.senders[in.Platform] == nil {
@@ -160,12 +177,18 @@ func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r, err)
 		return
 	}
-	// The same token under another session is the same phone signed in again.
-	if _, err := tx.Exec(r.Context(), `INSERT INTO push_devices (token, platform, login, session_hash)
-		VALUES ($1,$2,$3,$4)
-		ON CONFLICT (token) DO UPDATE SET platform=EXCLUDED.platform, login=EXCLUDED.login,
-			session_hash=EXCLUDED.session_hash, updated_at=now()`,
-		in.Token, in.Platform, sess.Login, sess.TokenHash()); err != nil {
+	// The same token under another session of this account is the same phone
+	// signed in again; under another account's session it is a second account.
+	if _, err := tx.Exec(r.Context(), `DELETE FROM push_devices WHERE token=$1 AND lower(login)=lower($2) AND session_hash<>$3`,
+		in.Token, sess.Login, sess.TokenHash()); err != nil {
+		httpx.Internal(w, r, err)
+		return
+	}
+	if _, err := tx.Exec(r.Context(), `INSERT INTO push_devices (token, platform, login, session_hash, account)
+		VALUES ($1,$2,$3,$4,$5)
+		ON CONFLICT (token, session_hash) DO UPDATE SET platform=EXCLUDED.platform, login=EXCLUDED.login,
+			account=EXCLUDED.account, updated_at=now()`,
+		in.Token, in.Platform, sess.Login, sess.TokenHash(), in.Account); err != nil {
 		httpx.Internal(w, r, err)
 		return
 	}
@@ -225,7 +248,11 @@ func (s *Service) watchedLogins(ctx context.Context) (map[string]bool, error) {
 }
 
 func (s *Service) devices(ctx context.Context, login string) ([]Device, error) {
-	rows, err := s.db.Query(ctx, `SELECT d.token, d.platform, d.sandbox `+liveDevices+` AND lower(d.login)=lower($2)`,
+	// One row per phone, with whether that phone also holds other accounts.
+	rows, err := s.db.Query(ctx, `SELECT DISTINCT ON (d.token) d.token, d.platform, d.sandbox, d.account,
+			EXISTS(SELECT 1 FROM push_devices o WHERE o.token = d.token AND lower(o.login) <> lower(d.login))
+		`+liveDevices+` AND lower(d.login)=lower($2)
+		ORDER BY d.token, d.updated_at DESC`,
 		s.idleSeconds(), login)
 	if err != nil {
 		return nil, err
@@ -234,7 +261,7 @@ func (s *Service) devices(ctx context.Context, login string) ([]Device, error) {
 	var out []Device
 	for rows.Next() {
 		var d Device
-		if err := rows.Scan(&d.Token, &d.Platform, &d.Sandbox); err != nil {
+		if err := rows.Scan(&d.Token, &d.Platform, &d.Sandbox, &d.Account, &d.Multi); err != nil {
 			return nil, err
 		}
 		out = append(out, d)
@@ -255,6 +282,7 @@ func (s *Service) deliver(ctx context.Context, login string, ns []Notification) 
 			continue
 		}
 		for _, n := range ns {
+			n = s.addressed(n, d, login)
 			sandbox, err := snd.send(ctx, d, n)
 			if errors.Is(err, errGone) {
 				slog.Info("push: forgetting a device that no longer accepts notifications", "login", login, "platform", d.Platform)
@@ -271,6 +299,17 @@ func (s *Service) deliver(ctx context.Context, login string, ns []Notification) 
 			}
 		}
 	}
+}
+
+// addressed tells the phone which of its accounts n is for. The address itself
+// is shown only where the preview already shows the sender, so PUSH_PREVIEW=none
+// still keeps everything but "New message" away from Apple and Google.
+func (s *Service) addressed(n Notification, d Device, login string) Notification {
+	n.Account = d.Account
+	if d.Multi && (s.preview == "sender" || s.preview == "subject") {
+		n.To = login
+	}
+	return n
 }
 
 // Run keeps one mail watcher per account with a registered phone, until ctx ends.

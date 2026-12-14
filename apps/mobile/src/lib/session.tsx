@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState } from 'react-native'
 import { useRouter } from 'expo-router'
 import * as Haptics from 'expo-haptics'
-import type { Me } from '@tbi/jmap'
+import type { Me, SignedIn } from '@tbi/jmap'
+import type { StoredAccount } from './api'
 import { errorText } from './errors'
 import { usePushNotifications } from './notifications'
 import type { ComposeInit } from './message'
@@ -25,10 +26,23 @@ interface Pending {
   timer: ReturnType<typeof setTimeout>
 }
 
-interface SessionValue {
+/** What the root layout does with accounts; the session sends any pending change first. */
+export interface AccountActions {
+  /** Signs the active account out of this phone, then opens another account if one is left. */
+  signOut: (remote?: boolean) => Promise<void>
+  /** Opens another account signed in on this phone. */
+  switchAccount: (id: string) => Promise<void>
+  /** Keeps a new sign-in and opens its account. */
+  addSignedIn: (r: SignedIn) => Promise<void>
+}
+
+interface SessionValue extends AccountActions {
   me: Me
   setMe: (me: Me) => void
-  signOut: (remote?: boolean) => Promise<void>
+  /** Every account signed in on this phone, the active one included. */
+  accounts: StoredAccount[]
+  /** This phone's id for the active account. */
+  accountId: string
   /** Bumps on pull-to-refresh, on return to the app, every minute and after any change. */
   tick: number
   refresh: () => void
@@ -59,8 +73,8 @@ export function useSession(): SessionValue {
   return v
 }
 
-export function SessionProvider({ me, setMe, signOut, children }: {
-  me: Me; setMe: (me: Me) => void; signOut: (remote?: boolean) => Promise<void>; children: ReactNode
+export function SessionProvider({ me, setMe, accounts, accountId, actions, children }: {
+  me: Me; setMe: (me: Me) => void; accounts: StoredAccount[]; accountId: string; actions: AccountActions; children: ReactNode
 }) {
   const router = useRouter()
   const [tick, setTick] = useState(0)
@@ -72,7 +86,6 @@ export function SessionProvider({ me, setMe, signOut, children }: {
   const seq = useRef(0)
 
   const refresh = useCallback(() => setTick((t) => t + 1), [])
-  usePushNotifications(refresh)
 
   const showSnack = useCallback((s: Omit<Snack, 'id'>, ms = UNDO_MS) => {
     const id = ++seq.current
@@ -130,6 +143,21 @@ export function SessionProvider({ me, setMe, signOut, children }: {
 
   const dismissSnack = useCallback(() => setSnack(null), [])
 
+  // A change waiting on its undo window belongs to this account: it goes through before another takes over.
+  const signOut = useCallback(async (remote?: boolean) => { await commit(); await actions.signOut(remote) }, [commit, actions])
+  const switchAccount = useCallback(async (id: string) => {
+    await commit()
+    try {
+      await actions.switchAccount(id)
+    } catch (e) {
+      notify(errorText(e), true)
+      throw e
+    }
+  }, [commit, actions, notify])
+  const addSignedIn = useCallback(async (r: SignedIn) => { await commit(); await actions.addSignedIn(r) }, [commit, actions])
+
+  usePushNotifications(refresh, switchAccount)
+
   // Leaving the app should not lose a change, and coming back should show new mail.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (st) => {
@@ -150,8 +178,10 @@ export function SessionProvider({ me, setMe, signOut, children }: {
   const getComposeInit = useCallback(() => composeInit.current, [])
 
   const value = useMemo<SessionValue>(() => ({
-    me, setMe, signOut, tick, refresh, compose, prepareCompose, composeInit: getComposeInit, perform, hidden, snack, undo, dismissSnack, notify,
-  }), [me, setMe, signOut, tick, refresh, compose, prepareCompose, getComposeInit, perform, hidden, snack, undo, dismissSnack, notify])
+    me, setMe, accounts, accountId, signOut, switchAccount, addSignedIn,
+    tick, refresh, compose, prepareCompose, composeInit: getComposeInit, perform, hidden, snack, undo, dismissSnack, notify,
+  }), [me, setMe, accounts, accountId, signOut, switchAccount, addSignedIn,
+    tick, refresh, compose, prepareCompose, getComposeInit, perform, hidden, snack, undo, dismissSnack, notify])
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

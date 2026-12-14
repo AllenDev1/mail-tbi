@@ -4,7 +4,7 @@ import {
   type TextInputInstance, type TextInputProps,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import type { Me } from '@tbi/jmap'
+import type { SignedIn } from '@tbi/jmap'
 import { signIn, verifySignIn } from '../lib/api'
 import { errorText } from '../lib/errors'
 import { dark, useThemedStyles, type Colors } from '../lib/theme'
@@ -15,7 +15,11 @@ import { Notice } from './ui'
 // The page follows the phone's appearance like the rest of the app. The card is Liquid Glass
 // on iOS 26 and later, and the theme's solid surface elsewhere.
 
-export function LoginScreen({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
+/**
+ * Signs in to an account. With onCancel it adds another account to the phone,
+ * opened from the sidebar, and can be closed.
+ */
+export function LoginScreen({ onSignedIn, onCancel }: { onSignedIn: (r: SignedIn) => Promise<void> | void; onCancel?: () => void }) {
   const { c, s } = useThemedStyles(makeStyles)
   const insets = useSafeAreaInsets()
   const [email, setEmail] = useState('')
@@ -33,7 +37,7 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
     setBusy(true)
     setError('')
     try {
-      if (challenge) return onSignedIn(await verifySignIn(challenge, code.replace(/\s/g, '')))
+      if (challenge) return await onSignedIn(await verifySignIn(challenge, code.replace(/\s/g, '')))
       const r = await signIn(email.trim(), password)
       if ('challenge' in r) {
         setChallenge(r.challenge)
@@ -41,7 +45,7 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
         setBusy(false)
         return
       }
-      onSignedIn(r.user)
+      await onSignedIn(r.signedIn)
     } catch (e) {
       setError(errorText(e))
       setCode('')
@@ -58,6 +62,12 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
         <ScrollView style={s.flex} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
           contentContainerStyle={[s.scroll, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}>
           <Image source={require('../../assets/logo-mark.png')} style={s.logo} resizeMode="contain" accessibilityIgnoresInvertColors />
+          {!!onCancel && (
+            <View style={s.adding}>
+              <Text style={s.addingTitle} accessibilityRole="header">Add an account</Text>
+              <Text style={s.addingBody}>You stay signed in to your other accounts. Switch between them from the menu.</Text>
+            </View>
+          )}
 
           <Glass style={s.card} fallback={c.surface}>
             {challenge ? (
@@ -99,6 +109,12 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
           </Glass>
         </ScrollView>
       </KeyboardAvoidingView>
+      {!!onCancel && (
+        <Pressable onPress={onCancel} hitSlop={12} accessibilityRole="button" accessibilityLabel="Cancel"
+          style={({ pressed }) => [s.close, { top: (Platform.OS === 'ios' ? 0 : insets.top) + 14 }, pressed && { opacity: 0.6 }]}>
+          <Icon name="close" size={22} color={c.ink2} />
+        </Pressable>
+      )}
     </View>
   )
 }
@@ -143,6 +159,13 @@ const makeStyles = (c: Colors) => StyleSheet.create({
   flex: { flex: 1 },
   scroll: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 20, gap: 28 },
   logo: { width: 72, height: 86, alignSelf: 'center' },
+  adding: { gap: 6, marginTop: -8 },
+  addingTitle: { fontSize: 22, fontWeight: '800', color: c.ink, textAlign: 'center' },
+  addingBody: { fontSize: 15, color: c.muted, textAlign: 'center', paddingHorizontal: 12 },
+  close: {
+    position: 'absolute', left: 14, width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: c.surface,
+  },
   card: {
     gap: 26, paddingHorizontal: 24, paddingTop: 30, paddingBottom: 26, borderRadius: 32,
     // Only drawn where there is no glass, which brings its own edge.

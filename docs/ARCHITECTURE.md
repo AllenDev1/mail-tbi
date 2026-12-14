@@ -36,7 +36,7 @@ Everything fits in roughly 1.7 GB of RAM at the caps. Idle use is much lower.
 - **Backend: Go** (not Fastify). It is one static binary in a distroless image, uses about 15 MB of RAM, and has few dependencies to patch.
 - **Job queue: PostgreSQL** (not BullMQ). Jobs use `FOR UPDATE SKIP LOCKED` with `LISTEN/NOTIFY`, which avoids running Redis. Jobs are deduplicated, retried with exponential backoff, recovered after a crash and pruned after 14 days. Recurring jobs are the session cleanup (hourly) and the DNS health check (daily).
 - **Mail protocol: JMAP.** Web and mobile share one TypeScript client (`packages/jmap`). The API proxies JMAP to Stalwart and authenticates as the signed-in user through a hidden service account (`user%service` impersonation). User passwords are checked once at sign-in and are never stored by the API.
-- **Push notifications go straight to Apple (APNs) and Google (FCM)**, with no other push service in between. For each account with a registered phone, the API keeps a JMAP push stream open to Stalwart as that account. When new unread mail lands in the inbox, it reads what changed (`Email/changes`) and sends the notification. Each phone belongs to the app session that registered it, so signing out, **Sign out everywhere**, a password change and session expiry all stop its notifications.
+- **Push notifications go straight to Apple (APNs) and Google (FCM)**, with no other push service in between. For each account with a registered phone, the API keeps a JMAP push stream open to Stalwart as that account. When new unread mail lands in the inbox, it reads what changed (`Email/changes`) and sends the notification. Each phone belongs to the app session that registered it, so signing out, **Sign out everywhere**, a password change and session expiry all stop its notifications. A phone signed in to several accounts registers once with each account's session. Each registration carries the app's own opaque name for the account, which comes back in the notification so a tap opens the right account; the address itself is shown only when `PUSH_PREVIEW` already shows the sender.
 - **Stalwart 1.x keeps its settings in the database.** `deploy/stalwart/config.json` only says where Postgres is. Domains, accounts, the blob store, the TLS certificate and spam settings are written idempotently through Stalwart's management API by the `provision` step (`docker compose run --rm provision`) and by the admin panel.
 
 ## Multiple domains
@@ -60,6 +60,10 @@ A person can own addresses on several domains as aliases of one account. For
 example, `name@thebrilliantideas.com` can also hold `name@nepaler.com`. They sign
 in with either address and choose the From address when composing. Group addresses
 such as `info@nepaler.com` deliver to several people.
+
+The mobile app can also be signed in to several separate accounts at once. Tap your
+name in the menu to switch accounts or add one. Each account keeps its own session,
+and its own notifications setting; signing out of one leaves the others signed in.
 
 ## Security
 

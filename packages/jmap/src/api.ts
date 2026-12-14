@@ -63,9 +63,12 @@ export class TbiApi {
   pushStatus() {
     return request<{ ios: boolean; android: boolean; registered: boolean; preview: 'none' | 'sender' | 'subject' }>(this.t, 'GET', '/api/push/device')
   }
-  /** Registers this phone's native token (APNs or FCM). enabled is false when the server has no credentials for the platform. */
-  registerPush(token: string, platform: 'ios' | 'android') {
-    return request<{ enabled: boolean }>(this.t, 'PUT', '/api/push/device', { token, platform })
+  /**
+   * Registers this phone's native token (APNs or FCM). enabled is false when the server has no credentials for the platform.
+   * account is the app's own opaque name for this account, sent back in each notification so a tap opens the right account.
+   */
+  registerPush(token: string, platform: 'ios' | 'android', account?: string) {
+    return request<{ enabled: boolean }>(this.t, 'PUT', '/api/push/device', { token, platform, account })
   }
   /** Stops notifications to this phone. Signing out does this too. */
   unregisterPush() {
