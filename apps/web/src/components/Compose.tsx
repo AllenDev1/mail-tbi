@@ -19,6 +19,10 @@ export interface ComposeInit {
 
 const MAX_ATTACHMENTS_MB = 25
 
+// Address fields: the browser's own autofill paints a highlight over the dark theme and offers
+// unrelated saved addresses, so it is off here.
+const ADDRESS_INPUT = { autoComplete: 'off', spellCheck: false, autoCapitalize: 'off' } as const
+
 export function Compose({ init, me, onClose, onSent }: { init: ComposeInit; me: Me; onClose: () => void; onSent: (r: SendResult) => void }) {
   const [identities, setIdentities] = useState<Identity[]>([])
   const [from, setFrom] = useState(init.from ?? me.login)
@@ -159,30 +163,30 @@ export function Compose({ init, me, onClose, onSent }: { init: ComposeInit; me: 
       <div className="compose-body" hidden={minimized}>
           <div className="fields">
             {fromOptions.length > 1 && (
-              <label>From
+              <label><span className="field-name">From</span>
                 <select value={from} onChange={(e) => setFrom(e.target.value)}>
                   {fromOptions.map((a) => <option key={a} value={a}>{a}</option>)}
                 </select>
               </label>
             )}
-            <label>To
-              <input value={to} onChange={(e) => setTo(e.target.value)} autoFocus={!init.to} />
-              {!showCc && <button type="button" className="link" title="Add Cc recipients" onClick={() => setShowCc(true)}>Cc</button>}
-              {!showBcc && <button type="button" className="link" title="Add Bcc recipients" onClick={() => setShowBcc(true)}>Bcc</button>}
+            <label><span className="field-name">To</span>
+              <input value={to} onChange={(e) => setTo(e.target.value)} autoFocus={!init.to} {...ADDRESS_INPUT} />
+              {!showCc && <button type="button" className="field-toggle" title="Add Cc recipients" onClick={() => setShowCc(true)}>Cc</button>}
+              {!showBcc && <button type="button" className="field-toggle" title="Add Bcc recipients" onClick={() => setShowBcc(true)}>Bcc</button>}
             </label>
             {showCc && (
-              <label>Cc<input value={cc} onChange={(e) => setCc(e.target.value)} autoFocus={!init.cc} />
+              <label><span className="field-name">Cc</span><input value={cc} onChange={(e) => setCc(e.target.value)} autoFocus={!init.cc} {...ADDRESS_INPUT} />
                 <button type="button" className="icon-btn remove-field" title="Remove Cc"
                   onClick={(e) => { e.preventDefault(); setCc(''); setShowCc(false) }}><Icon name="close" size={15} /></button>
               </label>
             )}
             {showBcc && (
-              <label>Bcc<input value={bcc} onChange={(e) => setBcc(e.target.value)} autoFocus />
+              <label><span className="field-name">Bcc</span><input value={bcc} onChange={(e) => setBcc(e.target.value)} autoFocus {...ADDRESS_INPUT} />
                 <button type="button" className="icon-btn remove-field" title="Remove Bcc"
                   onClick={(e) => { e.preventDefault(); setBcc(''); setShowBcc(false) }}><Icon name="close" size={15} /></button>
               </label>
             )}
-            <label>Subject<input value={subject} onChange={(e) => setSubject(e.target.value)} /></label>
+            <label><input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" aria-label="Subject" /></label>
           </div>
           <div ref={bodyRef} className="editor" contentEditable suppressContentEditableWarning role="textbox"
             aria-multiline="true" aria-label="Message" onPaste={pasteClean}

@@ -315,9 +315,26 @@ input:focus, select:focus, textarea:focus { border-color: var(--focus); box-shad
 .compose .fields label {
   display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); padding: 0 16px; color: var(--muted);
 }
-.compose .fields input, .compose .fields select { flex: 1; border: 0; box-shadow: none; padding: 10px 0; background: transparent; }
+.compose .fields input, .compose .fields select { flex: 1; border: 0; box-shadow: none; padding: 10px 0; background: transparent; color: var(--ink); }
 .compose .fields .remove-field { width: 26px; height: 26px; margin-right: -6px; color: var(--muted); }
 .compose .fields .remove-field:hover:not(:disabled) { color: var(--ink); }
+/* one column for the field names, so every input starts at the same place */
+.compose .fields .field-name { width: 40px; flex-shrink: 0; }
+/* the line under the field being typed in turns coral */
+.compose .fields label { transition: border-color .15s; }
+.compose .fields label:focus-within { border-bottom-color: color-mix(in srgb, var(--focus) 70%, var(--line)); }
+.compose .fields input::placeholder { color: var(--muted); opacity: 1; }
+/* Browsers paint autofilled inputs with their own background; keep the composer's */
+.compose .fields input:-webkit-autofill {
+  -webkit-text-fill-color: var(--ink); caret-color: var(--ink);
+  -webkit-box-shadow: 0 0 0 100px var(--popup) inset; transition: background-color 9999s;
+}
+.field-toggle {
+  border: 0; background: none; padding: 3px 8px; border-radius: 999px; flex-shrink: 0;
+  color: var(--muted); font-size: 13px; font-weight: 500;
+}
+.field-toggle:hover { background: var(--hover); color: var(--ink); }
+.field-toggle + .field-toggle { margin-left: -6px; }
 .compose-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .compose-body[hidden] { display: none; }
 .compose .editor {
