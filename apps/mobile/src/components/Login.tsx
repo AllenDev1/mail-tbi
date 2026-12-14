@@ -1,7 +1,7 @@
 import { useRef, useState, type Ref } from 'react'
 import {
   ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
-  type TextInputInstance, type TextInputProps,
+  type ScrollViewInstance, type TextInputInstance, type TextInputProps,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { SignedIn } from '@tbi/jmap'
@@ -30,6 +30,8 @@ export function LoginScreen({ onSignedIn, onCancel }: { onSignedIn: (r: SignedIn
   const [challenge, setChallenge] = useState('')
   const [code, setCode] = useState('')
   const passwordRef = useRef<TextInputInstance>(null)
+  const scrollRef = useRef<ScrollViewInstance>(null)
+  const scrollHeight = useRef(0)
 
   async function submit() {
     if (!challenge && (!email.trim() || !password)) return setError('Enter your email and password.')
@@ -57,9 +59,16 @@ export function LoginScreen({ onSignedIn, onCancel }: { onSignedIn: (r: SignedIn
 
   return (
     <View style={s.fill}>
-      <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        {/* Scrolls when the keyboard leaves too little room, instead of squeezing the form. */}
-        <ScrollView style={s.flex} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
+      {/* Padding on Android too: edge to edge, the keyboard covers the window instead of resizing it. */}
+      <KeyboardAvoidingView style={s.flex} behavior="padding">
+        {/* Scrolls when the keyboard leaves too little room, instead of squeezing the form. When the keyboard
+            makes it shorter, it scrolls to the end so the button stays in sight under the field. */}
+        <ScrollView ref={scrollRef} style={s.flex} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
+          onLayout={(e) => {
+            const h = e.nativeEvent.layout.height
+            if (h < scrollHeight.current) scrollRef.current?.scrollToEnd({ animated: true })
+            scrollHeight.current = h
+          }}
           contentContainerStyle={[s.scroll, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}>
           <Image source={require('../../assets/logo-mark.png')} style={s.logo} resizeMode="contain" accessibilityIgnoresInvertColors />
           {!!onCancel && (
