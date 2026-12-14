@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import type { Me } from '@tbi/jmap'
 import { api, errorText } from '../lib'
 import { PasswordInput } from './PasswordInput'
+import { Notice } from './Notice'
 
 export function Login({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
   const [email, setEmail] = useState('')
@@ -64,7 +65,6 @@ export function Login({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
           </>
         ) : (
           <>
-            <p className="muted">Use your company email address and password.</p>
             <label>
               Email
               <input type="email" autoComplete="username" required autoFocus value={email}
@@ -77,12 +77,11 @@ export function Login({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
             </label>
           </>
         )}
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <Notice kind="error">{error}</Notice>}
         <button className="btn primary wide" disabled={busy}>
           {busy ? 'Signing in…' : challenge ? 'Verify' : 'Sign in'}
         </button>
         {challenge && <button type="button" className="link" onClick={restart}>Start over</button>}
-        <p className="fine">Private company system. Your mail stays on company servers.</p>
       </form>
     </div>
   )

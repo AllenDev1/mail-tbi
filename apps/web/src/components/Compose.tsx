@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { parseAddressList, type Identity, type Me, type SendResult } from '@tbi/jmap'
 import { errorText, mail } from '../lib'
 import { Icon } from './Icons'
+import { Notice } from './Notice'
 import { FormatBar } from './FormatBar'
 import { editLink, htmlForSending, htmlToText, pasteClean, sanitizeHtml, textToHtml } from '../richtext'
 
@@ -198,16 +199,15 @@ export function Compose({ init, me, onClose, onSent }: { init: ComposeInit; me: 
               ))}
             </ul>
           )}
-          {error && <p className="error pad">{error}</p>}
+          {error && <div className="compose-error"><Notice kind="error">{error}</Notice></div>}
           {showFormat && <FormatBar editorRef={bodyRef} />}
           <footer>
-            <button className="btn primary" disabled={busy} onClick={send}>{busy ? 'Sending…' : 'Send'}</button>
+            <button className="btn primary" disabled={busy} onClick={send} title="Send (Ctrl+Enter)">{busy ? 'Sending…' : 'Send'}</button>
             <button className={`icon-btn ${showFormat ? 'on' : ''}`} title={showFormat ? 'Hide formatting options' : 'Formatting options'}
               aria-pressed={showFormat} onClick={toggleFormat}><Icon name="format" /></button>
             <button className="icon-btn" title="Attach files" onClick={() => fileRef.current?.click()}><Icon name="clip" /></button>
             <input ref={fileRef} type="file" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
             <span className="spacer" />
-            <span className="muted small">Ctrl+Enter to send</span>
           </footer>
       </div>
     </div>

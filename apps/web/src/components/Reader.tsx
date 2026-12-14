@@ -4,6 +4,7 @@ import {
 } from '@tbi/jmap'
 import { COMPANY_NAMES, errorText, mail } from '../lib'
 import { Icon } from './Icons'
+import { Notice } from './Notice'
 import { HtmlFrame } from './HtmlFrame'
 import { ContactCard } from './ContactCard'
 import type { ComposeInit } from './Compose'
@@ -97,7 +98,7 @@ export function Reader({ threadId, me, tick, currentMailbox, onBack, onCompose, 
     })
   }
 
-  if (error) return <section className="reader"><p className="error banner">{error}</p></section>
+  if (error) return <section className="reader"><div className="pane-error"><Notice kind="error">{error}</Notice></div></section>
   if (!emails) return <section className="reader"><p className="muted pad">Loading…</p></section>
 
   const subject = emails[emails.length - 1]?.subject || '(no subject)'
@@ -186,22 +187,19 @@ function Message({ email, me, open, toggle, onReply, onForward, onContact }: {
       {open && (
         <>
           {(sec.authFailed || sec.spoofsInternalName) && (
-            <div className="warn danger" role="alert">
-              <Icon name="shield" />
-              <div>
-                <b>Be careful with this message.</b>{' '}
-                {sec.authFailed && 'It failed sender verification (SPF/DKIM/DMARC) and may not be from who it claims. '}
-                {sec.spoofsInternalName && 'The sender uses a company name but writes from an outside address. '}
-                Don't open links or attachments, or reply with passwords or payment details.
-              </div>
-            </div>
+            <Notice kind="error" icon="shield" className="message-notice">
+              <b>Be careful with this message.</b>{' '}
+              {sec.authFailed && 'It failed our sender checks and may not be from who it claims. '}
+              {sec.spoofsInternalName && 'The sender uses a company name but writes from an outside address. '}
+              Don't open links or attachments, or reply with passwords or payment details.
+            </Notice>
           )}
-          {sec.spam && !sec.authFailed && <div className="warn"><Icon name="spam" /> The spam filter flagged this message.</div>}
+          {sec.spam && !sec.authFailed && <Notice kind="warn" icon="spam" className="message-notice">The spam filter flagged this message.</Notice>}
           {blocked && !allowRemote && (
-            <div className="warn subtle">
+            <Notice kind="info" icon="eyeOff" className="message-notice"
+              action={<button className="btn ghost small-btn" onClick={() => setAllowRemote(true)}>Show images</button>}>
               Remote images are hidden to protect your privacy.
-              <button className="link" onClick={() => setAllowRemote(true)}>Show images</button>
-            </div>
+            </Notice>
           )}
 
           <div className="body">

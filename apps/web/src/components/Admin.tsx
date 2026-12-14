@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import type { AdminDomain, AdminGroup, AdminUser, AuditEntry, CloudflareZones, DnsChange, DnsReport, Me, MxPreview } from '@tbi/jmap'
 import { api, errorText, generatePassword, href } from '../lib'
 import { Icon, type IconName } from './Icons'
+import { Notice } from './Notice'
 
 const TABS: { key: string; label: string; icon: IconName }[] = [
   { key: 'users', label: 'People', icon: 'users' },
@@ -16,8 +17,8 @@ export function Admin({ tab, me }: { tab: string; me: Me }) {
       <section className="admin">
         <div className="admin-body">
           <h2>Admin console</h2>
-          <Notice kind="error">
-            The admin console needs two-step sign-in. <a href={href({ view: 'account' })}>Turn it on under Account security</a>,
+          <Notice kind="warn">
+            The admin console needs two-step sign-in. <a href={href({ view: 'account', tab: 'two-step' })}>Turn it on under Account security</a>,
             or if it is already on, sign out and sign in again with your code.
           </Notice>
         </div>
@@ -49,10 +50,6 @@ function useLoad<T>(fn: () => Promise<T>) {
   const reload = useCallback(() => fn().then(setData, (e) => setError(errorText(e))), [fn])
   useEffect(() => { reload() }, [reload])
   return { data, error, setError, reload }
-}
-
-function Notice({ children, kind = 'info' }: { children: ReactNode; kind?: 'info' | 'error' | 'ok' }) {
-  return <div className={`notice ${kind}`}>{children}</div>
 }
 
 // ---------------------------------------------------------------------- people
@@ -321,8 +318,8 @@ function Domains() {
         )}
       </div>
       <p className="muted">
-        Every domain is served by <b>one</b> mail server. <b>Set up</b> publishes the DNS records a domain needs and is
-        safe while its mail still goes to Zoho. Mail only moves here when you choose <b>Switch mail here</b>, and that can be undone.
+        <b>Set up</b> publishes the DNS records a domain needs; mail keeps going to your current provider.
+        Mail only moves here when you choose <b>Switch mail here</b>, and that can be undone.
       </p>
       {error && <Notice kind="error">{error}</Notice>}
       <CloudflareCard cf={cf} />
@@ -351,16 +348,14 @@ function CloudflareCard({ cf }: { cf?: CloudflareZones }) {
   if (!cf.connected) {
     return (
       <Notice>
-        <b>Connect Cloudflare for one-click setup.</b> Create a Cloudflare API token with <i>Zone: Read</i> and <i>DNS: Edit</i> on
-        all zones, set it as <code>CLOUDFLARE_API_TOKEN</code> on the server and restart the API. Every domain in the account,
-        including ones you add later, then appears here ready to set up.
+        <b>Cloudflare isn't connected.</b> For one-click setup, ask whoever runs the server to add a Cloudflare API
+        token (see the deployment guide). Until then, add domains below and copy their records by hand.
       </Notice>
     )
   }
   if (cf.error) return <Notice kind="error"><b>Cloudflare refused the request:</b> {cf.error}. Check the token's permissions.</Notice>
   return (
-    <p className="cf-status small"><Icon name="check" size={14} /> Connected to Cloudflare: {cf.zones.length} domain{cf.zones.length === 1 ? '' : 's'} found.
-      Records this server creates are labelled “Managed by TBI Mail”.</p>
+    <p className="cf-status small"><Icon name="check" size={14} /> Connected to Cloudflare: {cf.zones.length} domain{cf.zones.length === 1 ? '' : 's'} found.</p>
   )
 }
 
@@ -411,7 +406,7 @@ function DomainRow({ name, d, zone, cfConnected, open, toggle, busy, changes, on
           {open && !hosted && (
             <p className="muted small">
               {canAct
-                ? 'Set up adds this domain to the mail server and publishes its DKIM, SPF, DMARC and auto-discovery records in Cloudflare. It does not change where mail is delivered.'
+                ? 'Set up adds this domain to the mail server and publishes the DNS records it needs for mail. It does not change where mail is delivered.'
                 : 'Add this domain with the form below, then copy its records into your DNS host.'}
             </p>
           )}
@@ -421,7 +416,7 @@ function DomainRow({ name, d, zone, cfConnected, open, toggle, busy, changes, on
               <h4>DNS records</h4>
               <p className="muted small">
                 {canAct ? 'What the internet sees right now. Changes made in Cloudflare can take a few minutes to show here.'
-                  : 'Add or update these records at your DNS host (Cloudflare: “DNS only”, grey cloud). The SPF value keeps every sender you already use, such as Zoho SMTP, and adds this server.'}
+                  : 'Add or update these records at your DNS host (Cloudflare: “DNS only”, grey cloud). The SPF value keeps every sender you already use and adds this server.'}
               </p>
               <table className="grid dns">
                 <thead><tr><th /><th>Record</th><th>Name</th><th>Value to publish</th><th>Currently</th></tr></thead>
@@ -522,7 +517,7 @@ function MxPanel({ name, onChanged }: { name: string; onChanged: () => void }) {
             <span className="mono small">{p.target}</span>. The old records are saved, so you can undo this.
           </p>
           {p.warnings.length > 0 && (
-            <Notice kind="error">
+            <Notice kind="warn">
               <ul>{p.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
             </Notice>
           )}
@@ -547,6 +542,14 @@ function MxPanel({ name, onChanged }: { name: string; onChanged: () => void }) {
 
 const loadSystem = () => Promise.all([api.system(), api.audit()])
 
+const AUDIT_LABEL: Record<string, string> = {
+  'user.create': 'Created account', 'user.update': 'Changed account', 'user.delete': 'Deleted account',
+  'user.2fa.reset': 'Reset two-step sign-in',
+  'group.create': 'Created group address', 'group.update': 'Changed group members', 'group.delete': 'Deleted group address',
+  'domain.create': 'Added domain', 'domain.setup': 'Set up domain',
+  'domain.mx.switch': 'Switched mail here', 'domain.mx.undo': 'Undid mail switch',
+}
+
 function System() {
   const { data, error } = useLoad(loadSystem)
   const [sys, audit] = data ?? [undefined, [] as AuditEntry[]]
@@ -556,10 +559,8 @@ function System() {
       {error && <Notice kind="error">{error}</Notice>}
       {sys && (
         <div className="stats">
-          <div><b>{sys.activeSessions}</b><span>active sessions</span></div>
-          <div><b>{sys.jobs.queued}</b><span>jobs queued</span></div>
-          <div><b>{sys.jobs.done24h}</b><span>jobs done (24 h)</span></div>
-          <div className={sys.jobs.failed ? 'bad' : ''}><b>{sys.jobs.failed}</b><span>jobs failed</span></div>
+          <div><b>{sys.activeSessions}</b><span>active sign-ins</span></div>
+          {sys.jobs.failed > 0 && <div className="bad"><b>{sys.jobs.failed}</b><span>background tasks failed</span></div>}
         </div>
       )}
       <h3>Audit log</h3>
@@ -570,7 +571,7 @@ function System() {
             <tr key={i}>
               <td className="small">{new Date(a.createdAt).toLocaleString()}</td>
               <td className="small">{a.actor}</td>
-              <td><code>{a.action}</code></td>
+              <td>{AUDIT_LABEL[a.action] ?? a.action}</td>
               <td className="small">{a.target}</td>
               <td className="small muted">{a.ip}</td>
             </tr>

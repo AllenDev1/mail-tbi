@@ -115,7 +115,6 @@ input:focus, select:focus, textarea:focus { border-color: var(--focus); box-shad
 .spacer { flex: 1; }
 .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .error { color: var(--danger-ink); margin: 0; }
-.error.banner { background: var(--danger-bg); padding: 10px 16px; margin: 0; }
 
 /* ---- buttons */
 .btn {
@@ -216,7 +215,6 @@ input:focus, select:focus, textarea:focus { border-color: var(--focus); box-shad
 .sidebar li a span { flex: 1; }
 .sidebar em { font-style: normal; font-size: 12px; font-weight: 700; }
 .admin-link { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; border-radius: 0 999px 999px 0; }
-.sidebar-foot { margin-top: auto; font-size: 11px; color: var(--muted); padding: 12px 16px 0; }
 
 .content {
   grid-area: main; background: var(--surface); border-radius: 16px 0 0 0; margin-right: 0;
@@ -283,12 +281,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--focus); box-shad
 /* Email HTML is written for white paper (dark text, its own colours): in dark mode it keeps a light sheet. */
 :root[data-theme='dark'] .html-frame-sheet { background: #fff; border-radius: 8px; padding: 12px 16px; }
 .plain { white-space: pre-wrap; font: inherit; margin: 0; }
-.warn {
-  display: flex; gap: 10px; align-items: flex-start; margin: 0 0 12px 48px; padding: 10px 14px; border-radius: 8px;
-  background: var(--warn-bg); color: var(--warn-text);
-}
-.warn.danger { background: var(--danger-bg); color: var(--danger-ink); }
-.warn.subtle { background: var(--sand); color: var(--ink-2); align-items: center; }
+.callout.message-notice { margin: 0 0 12px 48px; }
 .attachments { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 0 0 0 48px; margin: 8px 0; }
 .attachments li a, .compose .attachments li {
   display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; color: var(--ink);
@@ -365,9 +358,6 @@ input:focus, select:focus, textarea:focus { border-color: var(--focus); box-shad
 .admin-head h2 { font-size: 22px; flex: 1; }
 .admin h3 { font-size: 17px; margin: 24px 0 10px; }
 .filter { width: 220px; }
-.notice { padding: 10px 14px; border-radius: 8px; margin: 0 0 12px; background: var(--sand); }
-.notice.error { background: var(--danger-bg); color: var(--danger-ink); }
-.notice.ok { background: var(--ok-bg); color: var(--ok-text); }
 .secret { background: var(--surface); padding: 2px 8px; border-radius: 4px; font-size: 14px; user-select: all; }
 .card { border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; margin-bottom: 16px; background: var(--paper); }
 .form { display: grid; gap: 12px; max-width: 560px; }
@@ -430,17 +420,148 @@ input:focus, select:focus, textarea:focus { border-color: var(--focus); box-shad
 .me-link { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; border-radius: 8px; padding: 2px 6px; }
 .me-link:hover { background: var(--hover); }
 .account { overflow-y: auto; flex: 1; }
-.account-body { padding: 24px; max-width: 680px; }
-.account-body h2 { font-size: 22px; margin: 0 0 4px; }
-.account-body h3 { font-size: 17px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
-.qr { display: block; background: #fff; border: 1px solid var(--line); border-radius: 8px; image-rendering: pixelated; }
-.app-password { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.app-password .secret { font-size: 16px; padding: 6px 10px; letter-spacing: .02em; }
-.mail-settings { margin: 0 0 12px; }
-.mail-settings th { width: 180px; border-bottom: 1px solid var(--line-soft); }
-.app-passwords { margin: 0 0 12px; }
-.recovery-codes { list-style: none; padding: 12px; margin: 0 0 12px; display: grid; grid-template-columns: repeat(2, max-content); gap: 6px 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.account-body { padding: 28px 32px 64px; max-width: 1480px; container: account / inline-size; }
+.account-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 32px; align-items: start; }
+.account-nav { display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; }
+.account-nav a {
+  display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px;
+  color: var(--ink-2); border: 1px solid transparent;
+}
+.account-nav a:hover { background: var(--hover); }
+.account-nav a.active { background: var(--active-bg); color: var(--active-ink); }
+.account-nav a.active svg { color: var(--active-icon); }
+.account-nav a > svg { flex-shrink: 0; color: var(--muted); }
+.account-nav span { display: flex; flex-direction: column; line-height: 1.3; min-width: 0; }
+.account-nav b { font-weight: 600; }
+.account-nav small { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.account-nav a.active small { color: inherit; opacity: .75; }
+.account-nav small.attention { color: var(--danger-ink); opacity: 1; font-weight: 600; }
+.account-panel .sec { margin-bottom: 0; }
+
+/* main card on the left, notes that help with it on the right */
+.sec-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
+.sec-aside { display: grid; gap: 16px; }
+.aside-box { border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; background: var(--surface); }
+.aside-box h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 13px; font-weight: 700; color: var(--ink-2); }
+.aside-box h4 svg { color: var(--muted); }
+.aside-box p { margin: 0 0 10px; }
+.aside-box ul { margin: 0; padding-left: 18px; display: grid; gap: 8px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.aside-box li::marker { color: var(--line); }
+.aside-box .mail-settings { grid-template-columns: 1fr; gap: 2px; margin: 12px 0 0; padding: 0; border: 0; background: none; }
+.server-settings summary {
+  display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none;
+  font-size: 13px; font-weight: 700; color: var(--ink-2);
+}
+.server-settings summary::-webkit-details-marker { display: none; }
+.server-settings summary svg { color: var(--muted); }
+.server-settings summary .small { font-weight: 400; margin-left: auto; }
+.server-settings summary::after { content: '▸'; color: var(--muted); font-size: 11px; }
+.server-settings[open] summary::after { content: '▾'; }
+.aside-box .mail-settings dd { margin-bottom: 10px; font-size: 13px; word-break: break-word; }
+.aside-box .mail-settings dd:last-child { margin-bottom: 0; }
+@container account (max-width: 1060px) {
+  .sec-wrap { grid-template-columns: minmax(0, 1fr); }
+  .sec-aside { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+}
+@container account (max-width: 700px) {
+  .account-layout { grid-template-columns: 1fr; gap: 16px; }
+  .account-nav { position: static; flex-direction: row; overflow-x: auto; gap: 6px; padding-bottom: 2px; }
+  .account-nav a { flex-shrink: 0; padding: 8px 14px; border-radius: 999px; border-color: var(--line); }
+  .account-nav small { display: none; }
+}
+.account-head { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
+.account-head h2 { font-size: 26px; margin: 0 0 2px; }
+.account-head p { margin: 0; }
+.account-head-icon {
+  width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; flex-shrink: 0;
+  background: var(--active-bg); color: var(--active-icon);
+}
+/* Messages: body-coloured text on a neutral box. The colour sits only in the left stripe and the icon,
+   so the text never sits on a tint of its own colour. */
+.callout {
+  --accent: var(--muted);
+  display: flex; align-items: center; gap: 12px; margin: 0 0 14px; padding: 12px 14px 12px 16px;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line);
+  border-left: 4px solid var(--accent); border-radius: 8px; line-height: 1.5;
+}
+.callout.info { --accent: var(--info-ink); }
+.callout.error { --accent: var(--danger-ink); }
+.callout.warn { --accent: var(--warn-ink); }
+.callout.ok { --accent: var(--ok-ink); }
+.callout > svg { flex-shrink: 0; color: var(--accent); align-self: flex-start; margin-top: 2px; }
+.callout-text { flex: 1; min-width: 0; }
+.callout-text > :first-child { margin-top: 0; }
+.callout-text > :last-child { margin-bottom: 0; }
+.callout-text ul { padding-left: 18px; }
+.callout b { color: var(--ink); }
+.callout .btn { flex-shrink: 0; }
+.account-body > .callout { margin-bottom: 22px; }
+.pane-error { padding: 16px; }
+.pane-error .callout, .login-card .callout { margin: 0; }
+.compose-error { padding: 8px 16px 0; }
+.compose-error .callout { margin: 0; }
+
+/* each section: a card with an icon, a title and a status chip */
+.sec { padding: 0; margin-bottom: 18px; background: var(--paper); overflow: hidden; }
+.sec-head { display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+.sec-head h3 { font-size: 17px; margin: 0; flex: 1; }
+.sec-icon {
+  width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0;
+  background: var(--sand); color: var(--ink-2);
+}
+.sec-status .chip { margin: 0; display: inline-flex; align-items: center; gap: 4px; }
+.sec-body { padding: 18px 20px 20px; }
+.sec-body > p, .sec-body > .form > p { margin: 0 0 12px; }
+.sec-body .lead { color: var(--ink-2); line-height: 1.6; }
+.sec-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.sec .form { max-width: none; gap: 14px; }
+.form-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.form.inset { margin-top: 16px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.hint { display: flex; gap: 8px; align-items: flex-start; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.hint svg { flex-shrink: 0; margin-top: 1px; }
+.small-btn { padding: 5px 14px; font-size: 13px; }
+
+.steps { margin: 0; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 18px; }
+.steps > li { counter-increment: step; position: relative; padding-left: 38px; }
+.steps > li::before {
+  content: counter(step); position: absolute; left: 0; top: -2px; width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center; font-weight: 700; font-size: 13px; background: var(--coral); color: var(--navy);
+}
+.steps label { display: grid; gap: 8px; }
+.scan { display: flex; align-items: center; gap: 20px; margin-top: 12px; flex-wrap: wrap; }
+.scan p { flex: 1; min-width: 200px; margin: 0; display: grid; gap: 6px; }
+.scan .secret { justify-self: start; font-size: 13px; letter-spacing: .06em; padding: 6px 10px; border: 1px solid var(--line); }
+.qr { display: block; background: #fff; border: 1px solid var(--line); border-radius: 10px; image-rendering: pixelated; }
+.code-input { width: 160px; font-size: 20px; letter-spacing: .3em; text-align: center; font-variant-numeric: tabular-nums; }
+
+.app-passwords { list-style: none; margin: 0 0 16px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.app-passwords li { display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 14px; }
+.app-passwords li + li { border-top: 1px solid var(--line-soft); }
+.app-icon { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--sand); color: var(--muted); flex-shrink: 0; }
+.app-name { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.app-name b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty-box {
+  display: flex; align-items: center; gap: 10px; margin: 0 0 16px; padding: 14px 16px; color: var(--muted);
+  border: 1px dashed var(--line); border-radius: var(--radius);
+}
+.app-password { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; }
+.app-password .secret { font-size: 16px; padding: 8px 12px; letter-spacing: .04em; border: 1px solid var(--line); }
+.mail-settings {
+  display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; margin: 0 0 16px; padding: 14px 16px;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+}
+.mail-settings dt { color: var(--muted); font-size: 12px; font-weight: 600; padding-top: 1px; }
+.mail-settings dd { margin: 0; }
+.recovery-codes { list-style: none; padding: 14px 16px; margin: 0 0 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px 24px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .recovery-codes code { font-size: 15px; letter-spacing: .04em; user-select: all; }
+@media (max-width: 600px) {
+  .account-body { padding: 20px 14px 48px; }
+}
+@container account (max-width: 600px) {
+  .form-pair { grid-template-columns: 1fr; }
+  .mail-settings { grid-template-columns: 1fr; gap: 2px; }
+  .mail-settings dd { margin-bottom: 8px; }
+}
 
 /* ---- send result */
 .toast {

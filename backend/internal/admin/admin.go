@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/http"
 	"regexp"
@@ -71,6 +72,33 @@ var (
 	emailRe  = regexp.MustCompile(`^[a-z0-9._+\-]{1,64}@[a-z0-9.\-]{1,253}\.[a-z]{2,}$`)
 	domainRe = regexp.MustCompile(`^([a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$`)
 )
+
+// storeError answers a change the mail server would not make. Its raw error names internal
+// objects, properties and URLs, so that goes to the log; the administrator gets words to act on.
+// what is the attempted change ("create the account"); conflict says what a duplicate means here.
+func storeError(w http.ResponseWriter, r *http.Request, what, conflict string, err error) {
+	slog.Warn("mail server refused a change", "method", r.Method, "path", r.URL.Path, "what", what, "err", err)
+	var se stalwart.SetError
+	switch {
+	case errors.Is(err, stalwart.ErrNotFound):
+		httpx.Error(w, http.StatusNotFound, "could not "+what+": it no longer exists; reload the page")
+	case errors.As(err, &se) && isDuplicate(se):
+		httpx.Error(w, http.StatusConflict, "could not "+what+": "+conflict)
+	case errors.As(err, &se):
+		httpx.Error(w, http.StatusBadRequest, "could not "+what+": the mail server refused it; check the details and try again")
+	default:
+		httpx.Error(w, http.StatusBadGateway, "could not "+what+": the mail server did not answer; try again in a moment")
+	}
+}
+
+// isDuplicate tells whether the mail server refused because the name or address is taken.
+func isDuplicate(e stalwart.SetError) bool {
+	if e.Type == "alreadyExists" || e.Type == "primaryKeyViolation" {
+		return true
+	}
+	d := strings.ToLower(e.Description)
+	return strings.Contains(d, "already exists") || strings.Contains(d, "already in use")
+}
 
 func (s *Service) audit(r *http.Request, action, target string, detail any) {
 	b, _ := json.Marshal(detail)
@@ -225,7 +253,7 @@ func (s *Service) createUser(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := s.st.Create(r.Context(), "x:Account", acct)
 	if err != nil {
-		httpx.Error(w, http.StatusBadRequest, "could not create account: "+err.Error())
+		storeError(w, r, "create the account", "that address is already in use", err)
 		return
 	}
 	s.done(r)
@@ -322,7 +350,7 @@ func (s *Service) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.st.Update(r.Context(), "x:Account", a.ID, patch); err != nil {
-		httpx.Error(w, http.StatusBadRequest, "could not update account: "+err.Error())
+		storeError(w, r, "update the account", "that address is already in use", err)
 		return
 	}
 	s.done(r)
@@ -441,7 +469,7 @@ func (s *Service) createGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := s.st.Create(r.Context(), "x:MailingList", list)
 	if err != nil {
-		httpx.Error(w, http.StatusBadRequest, "could not create group: "+err.Error())
+		storeError(w, r, "create the group address", "that address is already in use", err)
 		return
 	}
 	s.audit(r, "group.create", addrs[0].full, map[string]any{"members": len(rc)})
@@ -471,7 +499,7 @@ func (s *Service) updateGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if err := s.st.Update(r.Context(), "x:MailingList", id, patch); err != nil {
-		httpx.Error(w, http.StatusBadRequest, "could not update group: "+err.Error())
+		storeError(w, r, "update the group", "that address is already in use", err)
 		return
 	}
 	s.audit(r, "group.update", id, map[string]any{"members": len(in.Members)})
@@ -548,7 +576,7 @@ func (s *Service) createDomain(w http.ResponseWriter, r *http.Request) {
 	// collide with Zoho's "zmail" selector, so both can sign during migration.
 	id, err := s.st.CreateDomain(r.Context(), name, SplitDelivery(r.Context(), name, s.mailHost))
 	if err != nil {
-		httpx.Error(w, http.StatusBadRequest, "could not add domain: "+err.Error())
+		storeError(w, r, "add the domain", "that domain is already added", err)
 		return
 	}
 	// Answer once both keys exist, so the DNS records shown next are complete.

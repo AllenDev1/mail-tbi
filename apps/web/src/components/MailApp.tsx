@@ -161,12 +161,11 @@ export function MailApp({ me, onSignOut, onMeChanged, onSignedOutEverywhere }: {
             <Icon name="settings" /> <span>Admin console</span>
           </a>
         )}
-        <p className="sidebar-foot">Company-hosted · encrypted at rest</p>
       </nav>
 
       <main className="content">
         {route.view === 'account' ? (
-          <Account me={me} onChanged={onMeChanged} onSignedOutEverywhere={onSignedOutEverywhere} />
+          <Account tab={route.tab} me={me} onChanged={onMeChanged} onSignedOutEverywhere={onSignedOutEverywhere} />
         ) : route.view === 'admin' && me.isAdmin ? (
           <Admin tab={route.tab} me={me} />
         ) : threadId ? (

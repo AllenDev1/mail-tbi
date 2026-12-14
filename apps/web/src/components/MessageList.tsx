@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { displayName, shortDate, type EmailSummary } from '@tbi/jmap'
 import { errorText, mail } from '../lib'
 import { Icon } from './Icons'
+import { Notice } from './Notice'
 import type { View } from './MailApp'
 
 const PAGE = 50
@@ -92,7 +93,7 @@ export function MessageList({ view, query, tick, onChanged, openThread }: Props)
         <button className="icon-btn" title="Older" disabled={position + PAGE >= total} onClick={() => setPosition(position + PAGE)}><Icon name="chevronR" /></button>
       </div>
 
-      {error && <p className="error banner">{error}</p>}
+      {error && <div className="pane-error"><Notice kind="error">{error}</Notice></div>}
       {!loading && !error && emails.length === 0 && (
         <div className="empty">{query ? 'No messages match your search.' : `Nothing in ${view.label}.`}</div>
       )}

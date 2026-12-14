@@ -145,7 +145,7 @@ func (s *Service) setupDomain(w http.ResponseWriter, r *http.Request) {
 	if id == "" {
 		relay := provider != "none" && !s.isMailHost(mxRecords(existing, name))
 		if id, err = s.st.CreateDomain(ctx, name, relay); err != nil {
-			httpx.Error(w, http.StatusBadRequest, "could not add domain: "+err.Error())
+			storeError(w, r, "add the domain", "that domain is already added", err)
 			return
 		}
 		created = true
