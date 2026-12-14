@@ -4,6 +4,7 @@ import { errorText, mail } from '../lib'
 import { Icon } from './Icons'
 import { Notice } from './Notice'
 import { FormatBar } from './FormatBar'
+import { useConfirm } from '../useConfirm'
 import { editLink, htmlForSending, htmlToText, pasteClean, sanitizeHtml, textToHtml } from '../richtext'
 
 export interface ComposeInit {
@@ -36,6 +37,7 @@ export function Compose({ init, me, onClose, onSent }: { init: ComposeInit; me: 
   const [attachments, setAttachments] = useState(init.attachments ?? [])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [confirm, confirmDialog] = useConfirm()
   const [minimized, setMinimized] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const isExpanded = expanded && !minimized
@@ -122,7 +124,10 @@ export function Compose({ init, me, onClose, onSent }: { init: ComposeInit; me: 
     const invalid = [...t.invalid, ...c.invalid, ...b.invalid]
     if (invalid.length) return setError(`Check these addresses: ${invalid.join(', ')}`)
     if (!t.valid.length && !c.valid.length && !b.valid.length) return setError('Add at least one recipient.')
-    if (!subject.trim() && !confirm('Send without a subject?')) return
+    if (!subject.trim() && !(await confirm({
+      title: 'Send without a subject?', icon: 'send', confirmLabel: 'Send anyway',
+      body: <p>Messages with a subject are easier for the recipient to find later.</p>,
+    }))) return
     setBusy(true)
     setError('')
     try {
@@ -143,6 +148,7 @@ export function Compose({ init, me, onClose, onSent }: { init: ComposeInit; me: 
 
   return (
     <>
+    {confirmDialog}
     <div className={`compose-backdrop ${isExpanded ? 'show' : ''}`} onClick={() => morph(() => setExpanded(false))} />
     <div ref={boxRef} className={`compose ${minimized ? 'min' : ''} ${isExpanded ? 'expanded' : ''}`} role="dialog" aria-label="New message"
       onKeyDown={(e) => {

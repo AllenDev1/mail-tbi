@@ -3,6 +3,8 @@ import { displayName, shortDate, type EmailSummary } from '@tbi/jmap'
 import { errorText, mail } from '../lib'
 import { Icon } from './Icons'
 import { Notice } from './Notice'
+import { useConfirm } from '../useConfirm'
+import { conversations, undoable, type Notify } from '../undo'
 import type { View } from './MailApp'
 
 const PAGE = 50
@@ -13,15 +15,17 @@ interface Props {
   tick: number
   onChanged: () => void
   openThread: (threadId: string) => void
+  notify: Notify
 }
 
-export function MessageList({ view, query, tick, onChanged, openThread }: Props) {
+export function MessageList({ view, query, tick, onChanged, openThread, notify }: Props) {
   const [emails, setEmails] = useState<EmailSummary[]>([])
   const [total, setTotal] = useState(0)
   const [position, setPosition] = useState(0)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [confirm, confirmDialog] = useConfirm()
 
   // Depend on stable values, not the view object (it is rebuilt whenever unread counts change).
   const mailboxId = view.mailbox?.id
@@ -47,14 +51,17 @@ export function MessageList({ view, query, tick, onChanged, openThread }: Props)
 
   const selectedThreads = emails.filter((e) => selected.has(e.id)).map((e) => e.threadId)
 
-  async function act(fn: (ids: string[]) => Promise<void>) {
+  /** Runs an action on the selected conversations and says what happened ("3 conversations archived." · Undo). */
+  async function act(fn: (ids: string[]) => Promise<void>, done: { what: string; view?: string; final?: boolean }) {
     if (!selectedThreads.length) return
+    const text = `${conversations(selectedThreads.length)} ${done.what}.`
     try {
       const ids = await mail.threadEmailIds(selectedThreads)
-      await fn(ids)
+      const undo = done.final ? (await fn(ids), undefined) : await undoable(ids, () => fn(ids))
       setSelected(new Set())
       await load()
       onChanged()
+      notify({ text, view: done.view, undo })
     } catch (e) {
       setError(errorText(e))
     }
@@ -63,25 +70,50 @@ export function MessageList({ view, query, tick, onChanged, openThread }: Props)
   const allSelected = emails.length > 0 && emails.every((e) => selected.has(e.id))
   const anyUnread = emails.some((e) => selected.has(e.id) && !e.keywords.$seen)
   const role = view.mailbox?.role
+  const n = selectedThreads.length
+  const them = n === 1 ? 'this conversation' : `these ${n} conversations`
+  const They = n === 1 ? 'It' : 'They'
+
+  async function askTrash() {
+    if (await confirm({ title: `Delete ${them}?`, icon: 'trash', destructive: true, confirmLabel: 'Delete', body: <p>{They} move to Trash.</p> })) {
+      act((ids) => mail.trash(ids), { what: 'moved to Trash', view: 'trash' })
+    }
+  }
+  async function askDestroy() {
+    if (await confirm({
+      title: `Delete ${them} forever?`, icon: 'trash', destructive: true, confirmLabel: 'Delete forever',
+      body: <p>{They} will be gone for good. This can't be undone.</p>,
+    })) act((ids) => mail.destroy(ids), { what: 'deleted forever', final: true })
+  }
+  async function askSpam() {
+    if (await confirm({
+      title: n === 1 ? 'Report as spam?' : `Report ${n} conversations as spam?`, icon: 'spam', destructive: true, confirmLabel: 'Report spam',
+      body: <p>{They} move to Spam, and the spam filter learns from {n === 1 ? 'it' : 'them'} to catch similar mail.</p>,
+    })) act((ids) => mail.reportSpam(ids), { what: 'reported as spam', view: 'junk' })
+  }
 
   return (
     <section className="list" aria-label={view.label}>
+      {confirmDialog}
       <div className="toolbar">
         <input type="checkbox" aria-label="Select all" checked={allSelected}
           onChange={() => setSelected(allSelected ? new Set() : new Set(emails.map((e) => e.id)))} />
         <button className="icon-btn" title="Refresh" onClick={() => load()}><Icon name="refresh" /></button>
         {selected.size > 0 && (
           <>
-            {role !== 'archive' && <button className="icon-btn" title="Archive (e)" onClick={() => act((ids) => mail.archive(ids))}><Icon name="archive" /></button>}
+            {role !== 'archive' && (
+              <button className="tool-btn" onClick={() => act((ids) => mail.archive(ids), { what: 'archived', view: 'archive' })}>
+                <Icon name="archive" size={17} /><span>Archive</span>
+              </button>
+            )}
             {role === 'junk'
-              ? <button className="btn ghost" onClick={() => act((ids) => mail.notSpam(ids))}>Not spam</button>
-              : <button className="icon-btn" title="Report spam" onClick={() => act((ids) => mail.reportSpam(ids))}><Icon name="spam" /></button>}
+              ? <button className="tool-btn" onClick={() => act((ids) => mail.notSpam(ids), { what: 'moved to Inbox', view: 'inbox' })}><Icon name="inbox" size={17} /><span>Not spam</span></button>
+              : <button className="tool-btn" title="Report spam" onClick={askSpam}><Icon name="spam" size={17} /><span>Spam</span></button>}
             {role === 'trash'
-              ? <button className="btn ghost danger" onClick={() => confirm('Delete these conversations forever?') && act((ids) => mail.destroy(ids))}>Delete forever</button>
-              : <button className="icon-btn" title="Delete (#)" onClick={() => act((ids) => mail.trash(ids))}><Icon name="trash" /></button>}
-            <button className="icon-btn" title={anyUnread ? 'Mark as read' : 'Mark as unread'}
-              onClick={() => act((ids) => mail.setSeen(ids, anyUnread))}>
-              <Icon name={anyUnread ? 'mailOpen' : 'mail'} />
+              ? <button className="tool-btn danger" onClick={askDestroy}><Icon name="trash" size={17} /><span>Delete forever</span></button>
+              : <button className="tool-btn" onClick={askTrash}><Icon name="trash" size={17} /><span>Delete</span></button>}
+            <button className="tool-btn" onClick={() => act((ids) => mail.setSeen(ids, anyUnread), { what: anyUnread ? 'marked as read' : 'marked as unread' })}>
+              <Icon name={anyUnread ? 'mailOpen' : 'mail'} size={17} /><span>{anyUnread ? 'Mark read' : 'Mark unread'}</span>
             </button>
           </>
         )}

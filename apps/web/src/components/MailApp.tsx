@@ -8,6 +8,8 @@ import { Compose, type ComposeInit } from './Compose'
 import { Admin } from './Admin'
 import { Account } from './Account'
 import { Undelivered } from './Undelivered'
+import { ActionToast } from './ActionToast'
+import type { ActionNotice } from '../undo'
 import { setThemePref, useTheme, type ThemePref } from '../theme'
 
 const ROLE_ORDER = ['inbox', 'starred', 'sent', 'drafts', 'archive', 'junk', 'trash']
@@ -56,6 +58,11 @@ export function MailApp({ me, onSignOut, onMeChanged, onSignedOutEverywhere }: {
   const searchRef = useRef<HTMLInputElement>(null)
   // Recipients the server refused right away (unknown address, rejected by the other side).
   const [undelivered, setUndelivered] = useState<SendResult['failed']>([])
+  // The note after moving mail ("Conversation moved to Trash · Undo"). A new one replaces the old.
+  const [notice, setNotice] = useState<(ActionNotice & { n: number }) | null>(null)
+  const notify = useCallback((n: ActionNotice) => setNotice({ ...n, n: Date.now() }), [])
+  const closeNotice = useCallback(() => setNotice(null), [])
+  const afterUndo = useCallback(() => setTick((t) => t + 1), [])
 
   const reloadMailboxes = useCallback(() => {
     mail.mailboxes(true).then(setMailboxes).catch(() => {})
@@ -87,7 +94,7 @@ export function MailApp({ me, onSignOut, onMeChanged, onSignedOutEverywhere }: {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
-      if (t.closest('input, textarea, select, [contenteditable]') || e.metaKey || e.ctrlKey || e.altKey) return
+      if (t.closest('input, textarea, select, [contenteditable], dialog') || e.metaKey || e.ctrlKey || e.altKey) return
       if (e.key === 'c') { e.preventDefault(); setCompose({}) }
       if (e.key === '/') { e.preventDefault(); searchRef.current?.focus() }
     }
@@ -178,6 +185,7 @@ export function MailApp({ me, onSignOut, onMeChanged, onSignedOutEverywhere }: {
             onBack={() => navigate(route.view === 'search' ? { view: 'search', query: route.query } : { view: 'mail', mailbox: current?.key ?? 'inbox' })}
             onCompose={setCompose}
             onSearch={(q) => { setSearch(q); navigate({ view: 'search', query: q }) }}
+            notify={notify}
             currentMailbox={current?.mailbox}
           />
         ) : current ? (
@@ -187,6 +195,7 @@ export function MailApp({ me, onSignOut, onMeChanged, onSignedOutEverywhere }: {
             query={route.view === 'search' ? route.query : undefined}
             tick={tick}
             onChanged={reloadMailboxes}
+            notify={notify}
             openThread={(t) => navigate(route.view === 'search' ? { view: 'search', query: route.query, thread: t } : { view: 'mail', mailbox: current!.key, thread: t })}
           />
         ) : null}
@@ -197,6 +206,7 @@ export function MailApp({ me, onSignOut, onMeChanged, onSignedOutEverywhere }: {
         setUndelivered(r.failed)
       }} />}
 
+      {notice && <ActionToast key={notice.n} notice={notice} onUndone={afterUndo} onClose={closeNotice} />}
       {undelivered.length > 0 && <Undelivered failed={undelivered} isAdmin={me.isAdmin} onDismiss={() => setUndelivered([])} />}
     </div>
   )

@@ -101,6 +101,13 @@ export interface JmapResponse {
   sessionState: string
 }
 
+/** Where a message is filed and how it is flagged, kept so a move can be undone. */
+export interface EmailPlacement {
+  id: Id
+  mailboxIds: Record<Id, boolean>
+  keywords: Record<string, boolean>
+}
+
 export interface Draft {
   from: EmailAddress
   to: EmailAddress[]

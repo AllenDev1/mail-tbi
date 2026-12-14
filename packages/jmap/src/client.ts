@@ -1,6 +1,6 @@
 import { ApiError, request, type Transport } from './transport'
 import type {
-  Draft, Email, EmailSummary, Id, Identity, Invocation, JmapResponse, Mailbox, MailboxRole, Session,
+  Draft, Email, EmailPlacement, EmailSummary, Id, Identity, Invocation, JmapResponse, Mailbox, MailboxRole, Session,
 } from './types'
 import { explainDelivery, type DeliveryFailure } from './delivery'
 
@@ -175,6 +175,28 @@ export class JmapClient {
   /** Moves messages out of `from` (or out of every mailbox when omitted) into `to`. */
   async move(ids: Id[], to: Id, from?: Id) {
     return this.update(ids, from ? { [`mailboxIds/${from}`]: null, [`mailboxIds/${to}`]: true } : { mailboxIds: { [to]: true } })
+  }
+
+  /** Where these messages are now and their flags, to pass to restore() for an undo. */
+  async snapshot(ids: Id[]): Promise<EmailPlacement[]> {
+    if (!ids.length) return []
+    const accountId = await this.account()
+    const r = await this.call([['Email/get', { accountId, ids, properties: ['mailboxIds', 'keywords'] }, 'g']])
+    return JmapClient.result<{ list: EmailPlacement[] }>(r, 'g').list
+  }
+
+  /**
+   * Puts messages back where a snapshot found them. Only the folders and the flags that
+   * moves change (read, spam, not spam) are restored, so other changes made since stay.
+   */
+  async restore(before: EmailPlacement[]) {
+    if (!before.length) return
+    const accountId = await this.account()
+    const update = Object.fromEntries(before.map((e) => [e.id, {
+      mailboxIds: e.mailboxIds,
+      ...Object.fromEntries(['$seen', '$junk', '$notjunk'].map((k) => [`keywords/${k}`, e.keywords[k] ? true : null])),
+    }]))
+    await this.call([['Email/set', { accountId, update }, 'u']])
   }
 
   async archive(ids: Id[]) {

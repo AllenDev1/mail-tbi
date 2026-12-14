@@ -7,6 +7,8 @@ import { Icon } from './Icons'
 import { Notice } from './Notice'
 import { HtmlFrame } from './HtmlFrame'
 import { ContactCard } from './ContactCard'
+import { useConfirm } from '../useConfirm'
+import { undoable, type Notify } from '../undo'
 import type { ComposeInit } from './Compose'
 
 interface Props {
@@ -17,9 +19,10 @@ interface Props {
   onBack: () => void
   onCompose: (c: ComposeInit) => void
   onSearch: (query: string) => void
+  notify: Notify
 }
 
-export function Reader({ threadId, me, tick, currentMailbox, onBack, onCompose, onSearch }: Props) {
+export function Reader({ threadId, me, tick, currentMailbox, onBack, onCompose, onSearch, notify }: Props) {
   const [emails, setEmails] = useState<Email[] | null>(null)
   const [contact, setContact] = useState<{ address: EmailAddress; anchor: HTMLElement } | null>(null)
   const closeContact = useCallback(() => setContact(null), [])
@@ -27,6 +30,7 @@ export function Reader({ threadId, me, tick, currentMailbox, onBack, onCompose, 
   const openContact = useCallback((address: EmailAddress, anchor: HTMLElement) =>
     setContact((c) => (c?.anchor === anchor ? null : { address, anchor })), [])
   const [error, setError] = useState('')
+  const [confirm, confirmDialog] = useConfirm()
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
 
   const load = useCallback(async () => {
@@ -48,11 +52,13 @@ export function Reader({ threadId, me, tick, currentMailbox, onBack, onCompose, 
   // Keyboard: e archive, # delete, r reply, Escape back.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest('input, textarea, select') || e.metaKey || e.ctrlKey) return
+      // Not while typing, and not while a dialog (e.g. a confirmation) is open: it handles its own keys.
+      if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable], dialog') || e.metaKey || e.ctrlKey) return
+      if (document.querySelector('dialog[open]')) return
       const handlers: Record<string, () => void> = {
         Escape: onBack,
-        e: () => act(() => mail.archive(ids())),
-        '#': () => act(() => mail.trash(ids())),
+        e: archive,
+        '#': askDelete,
         r: () => { if (emails?.length) reply(emails[emails.length - 1], false) },
       }
       const fn = handlers[e.key]
@@ -65,13 +71,47 @@ export function Reader({ threadId, me, tick, currentMailbox, onBack, onCompose, 
     return () => window.removeEventListener('keydown', onKey)
   })
 
-  async function act(fn: () => Promise<void>) {
+  /** Runs an action on the whole conversation, goes back to the list, and says what happened (with Undo). */
+  async function act(run: () => Promise<void>, done: { text: string; view?: string; final?: boolean }) {
     try {
-      await fn()
+      const undo = done.final ? (await run(), undefined) : await undoable(ids(), run)
       onBack()
+      notify({ text: done.text, view: done.view, undo })
     } catch (e) {
       setError(errorText(e))
     }
+  }
+
+  function archive() { act(() => mail.archive(ids()), { text: 'Conversation archived.', view: 'archive' }) }
+  function notSpam() { act(() => mail.notSpam(ids()), { text: 'Conversation moved to Inbox.', view: 'inbox' }) }
+  function markUnread() { act(() => mail.setSeen(ids(), false), { text: 'Conversation marked as unread.' }) }
+
+  const count = emails?.length ?? 0
+  const inTrash = currentMailbox?.role === 'trash'
+
+  async function askDelete() {
+    const ok = await confirm(inTrash
+      ? {
+          title: 'Delete forever?', icon: 'trash', destructive: true, confirmLabel: 'Delete forever',
+          body: <p>{count > 1 ? `All ${count} messages in this conversation` : 'This message'} will be gone for good. This can't be undone.</p>,
+        }
+      : {
+          title: 'Delete this conversation?', icon: 'trash', destructive: true, confirmLabel: 'Delete',
+          body: <p>{count > 1 ? `All ${count} messages in it move` : 'It moves'} to Trash.</p>,
+        })
+    if (!ok) return
+    if (inTrash) act(() => mail.destroy(ids()), { text: 'Conversation deleted forever.', final: true })
+    else act(() => mail.trash(ids()), { text: 'Conversation moved to Trash.', view: 'trash' })
+  }
+
+  async function askSpam() {
+    const sender = emails?.[0]?.from?.[0]
+    const ok = await confirm({
+      title: 'Report as spam?', icon: 'spam', destructive: true, confirmLabel: 'Report spam',
+      body: <p>{sender ? <>The conversation from <b>{displayName(sender)}</b></> : 'The conversation'} moves to Spam,
+        and the spam filter learns from it to catch similar mail.</p>,
+    })
+    if (ok) act(() => mail.reportSpam(ids()), { text: 'Conversation reported as spam.', view: 'junk' })
   }
 
   function reply(e: Email, all: boolean) {
@@ -108,12 +148,14 @@ export function Reader({ threadId, me, tick, currentMailbox, onBack, onCompose, 
     <section className="reader">
       <div className="toolbar">
         <button className="icon-btn" title="Back (Esc)" onClick={onBack}><Icon name="back" /></button>
-        {role !== 'archive' && <button className="icon-btn" title="Archive (e)" onClick={() => act(() => mail.archive(ids()))}><Icon name="archive" /></button>}
+        {role !== 'archive' && <button className="tool-btn" title="Archive (e)" onClick={archive}><Icon name="archive" size={17} /><span>Archive</span></button>}
         {role === 'junk'
-          ? <button className="btn ghost" onClick={() => act(() => mail.notSpam(ids()))}>Not spam</button>
-          : <button className="icon-btn" title="Report spam" onClick={() => act(() => mail.reportSpam(ids()))}><Icon name="spam" /></button>}
-        <button className="icon-btn" title="Delete (#)" onClick={() => act(() => mail.trash(ids()))}><Icon name="trash" /></button>
-        <button className="icon-btn" title="Mark as unread" onClick={() => act(() => mail.setSeen(ids(), false))}><Icon name="mail" /></button>
+          ? <button className="tool-btn" onClick={notSpam}><Icon name="inbox" size={17} /><span>Not spam</span></button>
+          : <button className="tool-btn" title="Report spam" onClick={askSpam}><Icon name="spam" size={17} /><span>Spam</span></button>}
+        <button className="tool-btn" title={inTrash ? 'Delete forever (#)' : 'Delete (#)'} onClick={askDelete}>
+          <Icon name="trash" size={17} /><span>{inTrash ? 'Delete forever' : 'Delete'}</span>
+        </button>
+        <button className="tool-btn" title="Mark as unread" onClick={markUnread}><Icon name="mail" size={17} /><span>Mark unread</span></button>
       </div>
       <h2 className="thread-subject">{subject}</h2>
       {emails.map((e) => (
@@ -121,6 +163,7 @@ export function Reader({ threadId, me, tick, currentMailbox, onBack, onCompose, 
           toggle={() => setExpanded((s) => { const n = new Set(s); if (n.has(e.id)) n.delete(e.id); else n.add(e.id); return n })}
           onReply={(all) => reply(e, all)} onForward={() => forward(e)} onContact={openContact} />
       ))}
+      {confirmDialog}
       {contact && (
         <ContactCard address={contact.address} anchor={contact.anchor} onClose={closeContact}
           onEmail={() => { onCompose({ to: formatAddressList([contact.address]) }); setContact(null) }}
@@ -234,7 +277,7 @@ function Message({ email, me, open, toggle, onReply, onForward, onContact }: {
 /** A clickable address: opens the contact card instead of folding the message. */
 function Addr({ address, onContact, children }: { address: EmailAddress; onContact: (a: EmailAddress, anchor: HTMLElement) => void; children: ReactNode }) {
   return (
-    <button type="button" className="addr" title={address.email} aria-haspopup="dialog"
+    <button type="button" className="person" aria-haspopup="dialog"
       onClick={(e) => { e.stopPropagation(); onContact(address, e.currentTarget) }}>
       {children}
     </button>

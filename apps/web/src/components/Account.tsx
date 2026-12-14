@@ -3,6 +3,7 @@ import { renderSVG } from 'uqr'
 import type { AppPassword, MailServerSettings, Me, NewAppPassword } from '@tbi/jmap'
 import { api, errorText, href } from '../lib'
 import { Icon, type IconName } from './Icons'
+import { useConfirm } from '../useConfirm'
 import { Notice } from './Notice'
 import { PasswordInput } from './PasswordInput'
 
@@ -354,6 +355,7 @@ type AppStep =
 
 /** App passwords for mail apps (Outlook, Apple Mail, Thunderbird, phone mail apps). */
 function MailApps({ login, twoFactor }: { login: string; twoFactor: boolean }) {
+  const [confirm, confirmDialog] = useConfirm()
   const [list, setList] = useState<AppPassword[] | null>(null)
   const [server, setServer] = useState<MailServerSettings | null>(null)
   const [step, setStep] = useState<AppStep>({ s: 'list' })
@@ -386,8 +388,12 @@ function MailApps({ login, twoFactor }: { login: string; twoFactor: boolean }) {
       await load()
     })
   }
-  const remove = (a: AppPassword) => {
-    if (!confirm(`Remove the app password "${a.name}"? The app using it stops getting mail until you give it a new one.`)) return
+  const remove = async (a: AppPassword) => {
+    const ok = await confirm({
+      title: `Remove "${a.name}"?`, icon: 'key', destructive: true, confirmLabel: 'Remove',
+      body: <p>The app using this password stops getting mail until you give it a new one.</p>,
+    })
+    if (!ok) return
     run(async () => {
       await api.deleteAppPassword(a.id)
       await load()
@@ -492,15 +498,21 @@ function MailApps({ login, twoFactor }: { login: string; twoFactor: boolean }) {
           <div className="sec-actions"><button className="btn primary" onClick={() => setStep({ s: 'list' })}>Done</button></div>
         </>
       )}
+      {confirmDialog}
     </Section>
   )
 }
 
 function Sessions({ onDone }: { onDone: () => void }) {
+  const [confirm, confirmDialog] = useConfirm()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function all() {
-    if (!confirm('Sign out of TBI Mail on every computer and phone, including this one?')) return
+    const ok = await confirm({
+      title: 'Sign out everywhere?', icon: 'logout', destructive: true, confirmLabel: 'Sign out everywhere',
+      body: <p>You'll be signed out of TBI Mail on every computer and phone, including this one.</p>,
+    })
+    if (!ok) return
     setBusy(true)
     try {
       await api.logoutAll()
@@ -526,6 +538,7 @@ function Sessions({ onDone }: { onDone: () => void }) {
       <div className="sec-actions">
         <button className="btn ghost danger" disabled={busy} onClick={all}><Icon name="logout" size={16} /> Sign out everywhere</button>
       </div>
+      {confirmDialog}
     </Section>
   )
 }

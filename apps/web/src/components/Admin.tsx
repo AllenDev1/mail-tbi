@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import type { AdminDomain, AdminGroup, AdminUser, AuditEntry, CloudflareZones, DnsChange, DnsReport, Me, MxPreview } from '@tbi/jmap'
 import { api, errorText, generatePassword, href } from '../lib'
 import { Icon, type IconName } from './Icons'
+import { useConfirm } from '../useConfirm'
 import { Notice } from './Notice'
 
 const TABS: { key: string; label: string; icon: IconName }[] = [
@@ -57,13 +58,18 @@ function useLoad<T>(fn: () => Promise<T>) {
 const listUsers = () => api.users()
 
 function Users({ me }: { me: Me }) {
+  const [confirm, confirmDialog] = useConfirm()
   const { data: users, error, setError, reload } = useLoad(listUsers)
   const [creating, setCreating] = useState(false)
   const [secret, setSecret] = useState<{ who: string; password: string } | null>(null)
   const [filter, setFilter] = useState('')
 
   async function resetPassword(u: AdminUser) {
-    if (!confirm(`Reset the password for ${u.email}? They will be signed out everywhere.`)) return
+    const ok = await confirm({
+      title: 'Reset password?', icon: 'key', confirmLabel: 'Reset password',
+      body: <p>A new password is made for <b>{u.email}</b>. They're signed out everywhere and sign in again with it.</p>,
+    })
+    if (!ok) return
     const password = generatePassword()
     try {
       await api.updateUser(u.id, { password })
@@ -72,7 +78,15 @@ function Users({ me }: { me: Me }) {
   }
 
   async function resetTwoFactor(u: AdminUser) {
-    if (!confirm(`Turn off two-step sign-in for ${u.email}?\n\nOnly do this after confirming it is really them (in person or by phone), e.g. they lost their phone and recovery codes. They will be signed out everywhere and can set it up again.`)) return
+    const ok = await confirm({
+      title: 'Turn off two-step sign-in?', icon: 'shield', destructive: true, confirmLabel: 'Turn it off',
+      body: <>
+        <p>For <b>{u.email}</b>. Only do this once you're sure it's really them (in person or by phone), for example
+          when they lost their phone and their recovery codes.</p>
+        <p>They're signed out everywhere and can set it up again.</p>
+      </>,
+    })
+    if (!ok) return
     try { await api.resetUserTwoFactor(u.id); reload() } catch (e) { setError(errorText(e)) }
   }
 
@@ -100,6 +114,7 @@ function Users({ me }: { me: Me }) {
 
   return (
     <>
+      {confirmDialog}
       <div className="admin-head">
         <h2>People <span className="muted">{users?.length ?? ''}</span></h2>
         <input className="filter" placeholder="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} />
@@ -200,6 +215,7 @@ function NewUser({ me, onDone }: { me: Me; onDone: (pw?: { who: string; password
 const listGroups = () => api.groups()
 
 function Groups({ me }: { me: Me }) {
+  const [confirm, confirmDialog] = useConfirm()
   const { data: groups, error, setError, reload } = useLoad(listGroups)
   const [local, setLocal] = useState('')
   const [domain, setDomain] = useState(me.domains[0] ?? '')
@@ -223,6 +239,7 @@ function Groups({ me }: { me: Me }) {
 
   return (
     <>
+      {confirmDialog}
       <div className="admin-head"><h2>Group addresses</h2></div>
       <p className="muted">Shared addresses such as <code>info@</code> or <code>support@</code> on any company domain, delivered to several people.</p>
       {error && <Notice kind="error" onDismiss={groups ? () => setError('') : undefined}>{error}</Notice>}
@@ -247,7 +264,11 @@ function Groups({ me }: { me: Me }) {
               <td className="actions">
                 <button className="link" onClick={() => edit(g)}>Members</button>
                 <button className="link danger" onClick={async () => {
-                  if (confirm(`Delete ${g.email}? Mail sent to it will bounce.`)) { await api.deleteGroup(g.id).catch((e) => setError(errorText(e))); reload() }
+                  const ok = await confirm({
+                    title: `Delete ${g.email}?`, icon: 'trash', destructive: true, confirmLabel: 'Delete group',
+                    body: <p>Mail sent to this address will bounce.</p>,
+                  })
+                  if (ok) { await api.deleteGroup(g.id).catch((e) => setError(errorText(e))); reload() }
                 }}>Delete</button>
               </td>
             </tr>
@@ -475,6 +496,7 @@ function ChangeList({ changes }: { changes: DnsChange[] }) {
 }
 
 function MxPanel({ name, onChanged }: { name: string; onChanged: () => void }) {
+  const [confirm, confirmDialog] = useConfirm()
   const [p, setP] = useState<MxPreview>()
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -500,6 +522,7 @@ function MxPanel({ name, onChanged }: { name: string; onChanged: () => void }) {
   const where = p.currentProvider === 'none' ? 'nowhere yet (no MX record)' : p.currentProvider
   return (
     <div className="mx-panel card">
+      {confirmDialog}
       <h4>Where mail is delivered</h4>
       {done && <Notice kind="ok" onDismiss={() => setDone('')}>{done}</Notice>}
       {error && <Notice kind="error" onDismiss={() => setError('')}>{error}</Notice>}
@@ -528,8 +551,13 @@ function MxPanel({ name, onChanged }: { name: string; onChanged: () => void }) {
       )}
       {p.canUndo && (
         <button className="btn ghost danger" disabled={busy}
-          onClick={() => confirm(`Put back the previous MX records for ${name}? Mail will go to the old provider again.`) &&
-            run(() => api.undoMx(name), `The previous MX records for ${name} are back.`)}>
+          onClick={async () => {
+            const ok = await confirm({
+              title: 'Undo the switch?', icon: 'globe', destructive: true, confirmLabel: 'Put back old records',
+              body: <p>The previous MX records for <b>{name}</b> come back, and mail goes to the old provider again.</p>,
+            })
+            if (ok) run(() => api.undoMx(name), `The previous MX records for ${name} are back.`)
+          }}>
           Undo switch
         </button>
       )}
