@@ -264,7 +264,7 @@ async function main() {
 
   const nobody = `nobody.${stamp}@tbi.test`
   const bounce = await a.mail.send({ from: { name: 'Alice', email: alice }, to: [{ email: nobody }], subject: `to nobody ${stamp}`, text: 'x' })
-  check('unknown recipient reported as not delivered', bounce.failed.some((f) => f.email === nobody && !!f.reason), JSON.stringify(bounce))
+  check('unknown recipient reported as not delivered', bounce.failed.some((f) => f.email === nobody && f.problem === 'no-such-address' && !!f.reason), JSON.stringify(bounce))
 
   // ---- the user changes their own password
   const a2 = session()

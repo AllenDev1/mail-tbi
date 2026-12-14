@@ -7,6 +7,7 @@ import { Reader } from './Reader'
 import { Compose, type ComposeInit } from './Compose'
 import { Admin } from './Admin'
 import { Account } from './Account'
+import { Undelivered } from './Undelivered'
 import { setThemePref, useTheme, type ThemePref } from '../theme'
 
 const ROLE_ORDER = ['inbox', 'starred', 'sent', 'drafts', 'archive', 'junk', 'trash']
@@ -196,16 +197,7 @@ export function MailApp({ me, onSignOut, onMeChanged, onSignedOutEverywhere }: {
         setUndelivered(r.failed)
       }} />}
 
-      {undelivered.length > 0 && (
-        <div className="toast error" role="alert" data-testid="undelivered">
-          <div>
-            <b>Not delivered</b>
-            <ul>{undelivered.map((f) => <li key={f.email}>{f.email}: {f.reason}</li>)}</ul>
-            <small>The message is in Sent. Check the address and send it again.</small>
-          </div>
-          <button className="icon-btn light" title="Dismiss" onClick={() => setUndelivered([])}><Icon name="close" /></button>
-        </div>
-      )}
+      {undelivered.length > 0 && <Undelivered failed={undelivered} isAdmin={me.isAdmin} onDismiss={() => setUndelivered([])} />}
     </div>
   )
 }

@@ -2,6 +2,7 @@ import { ApiError, request, type Transport } from './transport'
 import type {
   Draft, Email, EmailSummary, Id, Identity, Invocation, JmapResponse, Mailbox, MailboxRole, Session,
 } from './types'
+import { explainDelivery, type DeliveryFailure } from './delivery'
 
 const USING = ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail', 'urn:ietf:params:jmap:submission']
 
@@ -280,7 +281,7 @@ export class JmapClient {
       const queued: string[] = []
       for (const email of recipients) {
         const st = Object.entries(status).find(([k]) => k.toLowerCase() === email.toLowerCase())?.[1]
-        if (st?.delivered === 'no') failed.push({ email, reason: smtpReason(st.smtpReply) })
+        if (st?.delivered === 'no') failed.push(explainDelivery(email, st.smtpReply))
         else if (!st || st.delivered === 'queued') queued.push(email)
       }
       if (!queued.length || Date.now() > end) return { failed, queued }
@@ -323,14 +324,8 @@ export class JmapClient {
 }
 
 export interface SendResult {
-  /** Recipients the server refused, with a readable reason. */
-  failed: { email: string; reason: string }[]
+  /** Recipients the server refused: what happened and what to do, in plain words, plus the server's reply. */
+  failed: DeliveryFailure[]
   /** Recipients still being delivered (remote servers); failures arrive later as bounce messages. */
   queued: string[]
-}
-
-/** "550 5.1.1 Mailbox does not exist." or "Code: 550, Enhanced code: 5.1.1, Message: ..." -> the message part. */
-export function smtpReason(reply: string): string {
-  const m = reply.match(/Message:\s*(.+)$/) ?? reply.match(/^\d{3}[ -](?:\d\.\d{1,3}\.\d{1,3}\s+)?(.+)$/)
-  return (m?.[1] ?? reply).trim()
 }

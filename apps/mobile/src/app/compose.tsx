@@ -153,8 +153,10 @@ export default function ComposeScreen() {
       })
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
       if (result.failed.length) {
+        // Plain words only: the server's own reply (f.detail) is for administrators.
+        const advice = [...new Set(result.failed.map((f) => f.advice))]
         alert('Not delivered', result.failed.map((f) => `${f.email}: ${f.reason}`).join('\n') +
-          '\n\nThe message is in Sent. Check the address and send it again.')
+          '\n\n' + advice.join('\n') + '\n\nThe message is saved in Sent.')
       } else {
         notify('Message sent')
       }
