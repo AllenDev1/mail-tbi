@@ -217,6 +217,13 @@ export class JmapClient {
     await this.update(ids, { mailboxIds: { [box.id]: true }, 'keywords/$junk': true, 'keywords/$notjunk': null })
   }
 
+  /** Back to the Inbox, out of Archive or Trash. */
+  async moveToInbox(ids: Id[]) {
+    const inbox = await this.mailboxByRole('inbox')
+    if (!inbox) throw new Error('no Inbox')
+    return this.move(ids, inbox.id)
+  }
+
   async notSpam(ids: Id[]) {
     const inbox = await this.mailboxByRole('inbox')
     if (!inbox) throw new Error('no Inbox')

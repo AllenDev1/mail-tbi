@@ -101,6 +101,11 @@ export function MessageList({ view, query, tick, onChanged, openThread, notify }
         <button className="icon-btn" title="Refresh" onClick={() => load()}><Icon name="refresh" /></button>
         {selected.size > 0 && (
           <>
+            {(role === 'archive' || role === 'trash') && (
+              <button className="tool-btn" onClick={() => act((ids) => mail.moveToInbox(ids), { what: 'moved to Inbox', view: 'inbox' })}>
+                <Icon name="inbox" size={17} /><span>Move to Inbox</span>
+              </button>
+            )}
             {role !== 'archive' && (
               <button className="tool-btn" onClick={() => act((ids) => mail.archive(ids), { what: 'archived', view: 'archive' })}>
                 <Icon name="archive" size={17} /><span>Archive</span>
