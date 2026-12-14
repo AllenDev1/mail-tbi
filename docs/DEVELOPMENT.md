@@ -157,8 +157,9 @@ The dev API requires two-step sign-in for admins, like production. The e2e test 
 turn it on for `boss@tbi.test` (codes from `tests/totp.ts`) and off again at the end. If a run
 is interrupted, the e2e test clears the leftover row next time.
 
-The dev API listens on `127.0.0.1:8000`. If that port is taken, start it with
-`DEV_API_PORT=8001` and run Vite with `API_URL=http://127.0.0.1:8001 npm run dev:web`.
+The dev API listens on `127.0.0.1:8000`. If that port is taken, add a line such as
+`DEV_API_PORT=8001` to `deploy/.env.dev` (git-ignored) and run `scripts/dev-up.sh` again: the
+API container and Vite's proxy both read it. `API_URL` still overrides Vite's target.
 
 Without a local Go install, run the backend tests in Docker:
 `docker run --rm -v "$PWD/backend:/src" -w /src golang:1.27.5-alpine go test ./...`

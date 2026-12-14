@@ -34,4 +34,5 @@ $compose run --rm --build provision --admin boss@tbi.test
 $compose restart stalwart          # applies the blob-store change
 wait_stalwart
 $compose up -d --build api fakecf
-echo "API on http://localhost:8000 — now run: npm run dev:web (http://localhost:5199)"
+port=$(sed -n 's/^ *DEV_API_PORT *= *\([0-9][0-9]*\) *$/\1/p' .env.dev)
+echo "API on http://localhost:${DEV_API_PORT:-${port:-8000}} — now run: npm run dev:web (http://localhost:5199)"
