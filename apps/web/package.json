@@ -11,8 +11,8 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
-    "@fontsource-variable/fraunces": "^5.3.1",
-    "@fontsource-variable/inter": "^5.3.1",
+    "@fontsource-variable/fraunces": "^5.3.2",
+    "@fontsource-variable/inter": "^5.3.2",
     "@tbi/jmap": "*",
     "dompurify": "^3.2.0",
     "react": "^19.3.1",
@@ -24,8 +24,8 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
-    "oxlint": "^1.94.0",
+    "oxlint": "^1.98.0",
     "typescript": "~7.0.2",
-    "vite": "^8.4.0"
+    "vite": "^8.4.4"
   }
 }
