@@ -76,7 +76,7 @@ services:
 
   # Stand-in for the Cloudflare DNS API, seeded like the real account (tests/fake-cloudflare.mjs).
   fakecf:
-    image: node:22.24.0-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
+    image: node:26.15.0-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3
     command: ["node", "/app/fake-cloudflare.mjs"]
     volumes:
       - ../tests/fake-cloudflare.mjs:/app/fake-cloudflare.mjs:ro
