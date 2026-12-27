@@ -23,7 +23,7 @@ x-api-env: &api-env
 
 services:
   postgres:
-    image: postgres:17.12-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     restart: unless-stopped
     logging: *logging
     environment:
@@ -190,7 +190,7 @@ services:
 
   # One-shot: `docker compose run --rm certbot certonly ...` (see scripts/renew-certs.sh)
   certbot:
-    image: certbot/certbot:v5.11.0@sha256:4f127fb6dd85678252f90895a50ff724508d0623f159c8c846fb4203a012b430
+    image: certbot/certbot:v5.12.1@sha256:413b8d8eecba42541b89c2e0fa9bcc858ac110447371a7f4fd79b789283344dc
     profiles: ["tools"]
     volumes:
       - certs:/etc/letsencrypt
