@@ -11,10 +11,10 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
-    "@fontsource-variable/fraunces": "^5.3.1",
-    "@fontsource-variable/inter": "^5.3.1",
+    "@fontsource-variable/fraunces": "^5.3.2",
+    "@fontsource-variable/inter": "^5.3.2",
     "@tbi/jmap": "*",
-    "dompurify": "^3.2.0",
+    "dompurify": "^3.5.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "uqr": "^0.1.3"
@@ -23,9 +23,9 @@
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
-    "oxlint": "^1.94.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "oxlint": "^1.99.0",
     "typescript": "~7.0.2",
-    "vite": "^8.4.0"
+    "vite": "^8.4.6"
   }
 }
